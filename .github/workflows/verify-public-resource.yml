@@ -27,7 +27,7 @@ jobs:
           fi
           gh api --method PATCH "$endpoint" -f body="Original DeckFloat x86-64 Rime runtime and language resources. Upload DeckFloat_Runtime.tar.gz (61,741,444 bytes), SHA-256 5e95b6f45b86bf64b0938bce2c7fa521d1c3fd6f8c030b2b955a6f12059412d3. Third-party notices, exact Debian source package versions and source locations: https://github.com/$GITHUB_REPOSITORY/blob/main/docs/resource-v1-sources.md . Source availability and redistribution obligations must be reviewed before publishing. This release is a language resource, not a plugin update." >/dev/null
   online-smoke:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.release.tag_name == 'language-zh-Hans-t9-v1')
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.release.tag_name == 'language-zh-Hans-t9-v1')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
