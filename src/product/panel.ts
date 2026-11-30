@@ -115,7 +115,7 @@ const styles = `
 
 export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, product: Product,
     status: (status: string) => void,
-    trace: (event: "gamepad" | "keyAudit" | "rimeInit" | "rimeStop" | "productFallback" | "productSubmit" | "compositionReset",
+    trace: (event: "gamepad" | "keyAudit" | "rimeInit" | "rimeStop" | "productFallback" | "productSubmit" | "compositionReset" | "backdrop",
       result: number, metrics?: number[]) => void, lookup?:ClassLookup, transferred?:CompositionSession) {
   const doc = root.ownerDocument;
   const nav = root.closest('[id="virtual keyboard"]');
@@ -214,7 +214,11 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   }
 
   try {
-    if(!native) restoreBackdrop=peelInPageBackdrop(root,lookup)?.stop;
+    if(!native) {
+      const patch=peelInPageBackdrop(root,lookup);
+      restoreBackdrop=patch?.stop;
+      trace("backdrop",patch?1:2,patch?[patch.glassCount()]:[]);
+    }
     doc.head.append(style);
     if (native) {
       const sourceWidth = root.offsetWidth, sourceHeight = root.offsetHeight;

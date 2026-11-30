@@ -160,6 +160,31 @@ try {
  await page.evaluate(()=>window.closeKeyboard());
  await page.locator('.df-t9').waitFor({state:'detached'});
  console.log('PASS RC13 delayed native handoff, bounded retention, expiration and fresh session');
+ // RC14: reproduce the real report's full-width opaque keyboard-owned strip.
+ // No global glass mutation; restore native surface after close/fallback.
+ for(const shape of ['standalone','positioner-extra']){
+   await page.evaluate(shape=>{
+     const unrelated=document.createElement('div');unrelated.id='unrelatedGlass';unrelated.className='glass_BackgroundGlass_abc';unrelated.style.cssText='position:absolute;top:0;left:0;width:5px;height:5px;background:red';document.body.append(unrelated);
+     window.openKeyboard(shape);
+   },shape);
+   await page.locator('.df-t9:not([aria-busy])').waitFor();
+   const surface=page.locator('#layer [data-deckfloat-keyboard-surface]');
+   assert.equal(await surface.count(),1);
+   assert.equal(await surface.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+   assert.equal(await surface.evaluate(el=>getComputedStyle(el,'::before').backgroundColor),'rgba(0, 0, 0, 0)');
+   assert.equal(await page.locator('#layer .glass_BackgroundGlass_abc').evaluate(el=>getComputedStyle(el).opacity),'0');
+   assert.equal(await page.locator('#unrelatedGlass').evaluate(el=>getComputedStyle(el).opacity),'1');
+   await page.evaluate(()=>{const old=document.querySelector('#layer .glass_BackgroundGlass_abc');const fresh=old.cloneNode();fresh.removeAttribute('data-deckfloat-glass');old.replaceWith(fresh);});
+   await page.waitForFunction(()=>getComputedStyle(document.querySelector('#layer .glass_BackgroundGlass_abc')).opacity==='0');
+   await page.getByRole('button',{name:'6 MNO',exact:true}).tap();
+   await page.getByRole('button',{name:'你',exact:true}).tap();
+   await page.evaluate(()=>window.closeKeyboard({retain:true}));
+   await page.locator('.df-t9').waitFor({state:'detached'});
+   assert.equal(await page.locator('#layer [data-deckfloat-keyboard-surface]').count(),0);
+   assert.equal(await page.locator('#layer .glass_BackgroundGlass_abc').evaluate(el=>getComputedStyle(el).opacity),'1');
+   await page.evaluate(()=>document.querySelector('#unrelatedGlass').remove());
+ }
+ console.log('PASS RC14 opaque native surface, extra wrapper, late glass replacement and scoped restoration');
  await page.evaluate(()=>window.probes.stop());assert.deepEqual(errors,[]);
  console.log('PASS RC4 pre-paint recognition, deferred start, user fallback, timeout, late reply, missing runtime');
 }finally{await browser.close()}
