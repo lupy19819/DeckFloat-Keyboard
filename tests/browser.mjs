@@ -411,8 +411,8 @@ try {
         for (const character of text) await tap(character);
         await page.waitForFunction(expected => document.querySelector("#target").value === expected, value + text);
         if (mode === "符") {
-          for (const marks of ["/\\:;'\"!?@$%&*()#", "[]{}<>_-=+|~`^,."]) {
-            await custom.getByRole("button", {name:"下一组符号"}).tap();
+          for (const [category,marks] of [["英文符号",".,?!:;'\"/\\@#-()&"],["更多符号","$%*[]{}<>_=+|~`^"]]) {
+            await custom.getByRole("button", {name:category,exact:true}).tap();
             const previous=await target.inputValue();
             for (const char of marks) await tap(char);
             await page.waitForFunction(expected=>document.querySelector("#target").value===expected,previous+marks);
@@ -428,6 +428,41 @@ try {
       await custom.getByRole("button", { name: "英文大写" }).tap();
       await tap("c");
       assert.match(await target.inputValue(), /ABc$/);
+      // Return to the previous language, not always Chinese. English symbol
+      // pages use half-width punctuation by default. Check full launch text.
+      await custom.getByRole("button",{name:"符",exact:true}).tap();
+      assert.equal(await custom.getByRole("button",{name:"英文符号",exact:true}).getAttribute("aria-pressed"),"true");
+      await custom.getByRole("button",{name:"更多符号",exact:true}).tap();
+      await tap("%");
+      await custom.getByRole("button",{name:"符",exact:true}).tap();
+      assert.equal(await keyGrid.getAttribute("data-language"),"EN");
+      const commandStart=await target.inputValue();
+      await custom.getByRole("button",{name:"英文大写"}).tap();
+      for(const ch of "PROTON_LOG"){
+        if(ch==="_"){
+          await custom.getByRole("button",{name:"符",exact:true}).tap();
+          await custom.getByRole("button",{name:"更多符号",exact:true}).tap();
+          await tap("_");await custom.getByRole("button",{name:"符",exact:true}).tap();
+        }else await tap(ch);
+      }
+      await custom.getByRole("button",{name:"123",exact:true}).tap();
+      await custom.getByRole("button",{name:"符",exact:true}).tap();
+      await custom.getByRole("button",{name:"更多符号",exact:true}).tap();await tap("=");
+      await custom.getByRole("button",{name:"123",exact:true}).tap();await tap("1");
+      await custom.getByRole("button",{name:"123",exact:true}).tap();
+      assert.equal(await keyGrid.getAttribute("data-language"),"EN");
+      await custom.getByRole("button",{name:"英文大写"}).tap();
+      await custom.getByRole("button",{name:"空格",exact:true}).tap();
+      await custom.getByRole("button",{name:"符",exact:true}).tap();await custom.getByRole("button",{name:"更多符号",exact:true}).tap();await tap("%");await custom.getByRole("button",{name:"符",exact:true}).tap();
+      for(const ch of "command")await tap(ch);
+      await custom.getByRole("button",{name:"符",exact:true}).tap();await custom.getByRole("button",{name:"更多符号",exact:true}).tap();await tap("%");await custom.getByRole("button",{name:"符",exact:true}).tap();
+      await custom.getByRole("button",{name:"EN",exact:true}).tap();
+      await custom.getByRole("button",{name:"符",exact:true}).tap();
+      assert.equal(await custom.getByRole("button",{name:"中文符号",exact:true}).getAttribute("aria-pressed"),"true");
+      await custom.getByRole("button",{name:"符",exact:true}).tap();
+      assert.equal(await keyGrid.getAttribute("data-language"),"中");
+      await custom.getByRole("button",{name:"EN",exact:true}).tap();
+      assert.equal(await target.inputValue(),commandStart+"PROTON_LOG=1 %command%");
       const deleteCount = () => page.evaluate(() => window.calls.filter(([key]) => key === "Backspace").length);
       const stopTouch = type => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: [] });
       const beginHold = async () => {

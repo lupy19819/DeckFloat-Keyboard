@@ -75,6 +75,8 @@ const styles = `
 .df-candidates { display:flex; align-items:stretch; gap:3px; height:36px; flex:none; min-width:0; border-bottom:1px solid #505864; padding-bottom:3px; }
 .df-words { flex:1; min-width:0; display:flex; gap:4px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; touch-action:pan-x; align-items:stretch; }
 .df-candidates button { min-width:34px; font-size:15px; background:transparent; }
+.df-candidates .df-symbol-tab { flex:1; min-width:0; font-size:13px; background:rgba(53,59,69,var(--df-key-alpha,1)); }
+.df-candidates .df-symbol-tab[aria-pressed="true"] { color:#a3d9f0; box-shadow:inset 0 -2px #91c8e4; }
 .df-words button { flex:0 0 auto; padding-inline:7px; touch-action:pan-x; white-space:nowrap; }
 .df-words .df-first { color:#9ad9ef; font-weight:650; }
 .df-hint { color:#8994a2; font-size:12px; align-self:center; padding-left:4px; }

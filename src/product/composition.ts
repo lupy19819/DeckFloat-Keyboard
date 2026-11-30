@@ -14,7 +14,7 @@ export class CompositionSession {
   context:Context=emptyContext;
   notice="";
   pendingText="";
-  mode:KeypadMode={mode:"中",uppercase:false,symbolPage:0};
+  mode:KeypadMode={mode:"中",mainMode:"中",uppercase:false,symbolPage:0};
   notify?:()=>void;
   fail?:(reason:"submit"|"input")=>void;
   constructor(readonly ime:Ime) {}

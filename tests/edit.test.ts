@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyKey } from "../src/product/edit.ts";
-import { emptyContext } from "../src/product/t9.ts";
+import { emptyContext, symbolPages } from "../src/product/t9.ts";
 import type { Context } from "../src/product/t9.ts";
 import type { EditIO } from "../src/product/edit.ts";
 const composing: Context = { ...emptyContext, preedit: "98 384", candidates: ["组队", "无对"] };
@@ -117,4 +117,15 @@ test("paste is explicit and never consumes a composition or calls the engine",as
 });
 test("unavailable paste gives feedback without fallback text",async()=>{
  const f=fixture(); assert.match((await applyKey(emptyContext,"paste",true,f.io))?.notice??"",/粘贴不可用/); assert.deepEqual(f.commands,[]);assert.deepEqual(f.commits,[]);
+});
+
+test("English symbol groups cover all 32 ASCII punctuation characters exactly once",async()=>{
+  const expected=Array.from({length:94},(_,i)=>String.fromCharCode(i+33)).filter(ch=>!/[A-Za-z0-9]/.test(ch));
+  const marks=Array.from(symbolPages.slice(1).join(""));
+  assert.equal(marks.length,32);
+  assert.deepEqual(marks.sort(),expected.sort());
+  const f=fixture();
+  for(const ch of marks)await applyKey(emptyContext,ch,false,f.io);
+  assert.deepEqual(f.commits,marks.map(ch=>[ch,false]));
+  assert.deepEqual(f.commands,[]);
 });
