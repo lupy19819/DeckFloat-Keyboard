@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fit } from "../src/layout/geometry.ts";
+import { avoidSidebars, overlaps } from "../src/product/avoidance.ts";
 
 for (const [width, height] of [[1920, 1080], [1600, 900], [1280, 800]]) {
   test(`${width}x${height}: corners, center and clamping`, () => {
@@ -72,4 +73,16 @@ test("product profiles persist separately and reject invalid dimensions", async 
   assert.equal(loaded.t9.height, defaults.t9.height);
   assert.deepEqual(viewportFrame(loaded.native, { width: 1280, height: 800 }, { width: 570, height: 235 }),
     { width: 1280, height: 402, left: 0, top: 159.20000000000002 });
+});
+
+test("sidebars displace only on collision, preserve preferred frame, and return when closed",()=>{
+ const v={width:960,height:540},min={width:300,height:272},base={left:620,top:220,width:320,height:280};
+ const right={left:660,top:0,width:300,height:540},left={left:0,top:0,width:300,height:540};
+ assert.deepEqual(avoidSidebars(base,v,[left],min),base);
+ const result=avoidSidebars(base,v,[right],min);
+ assert.equal(result.left,332);assert.equal(result.width,320);assert.equal(result.top,220);assert.equal(overlaps(result,right),false);
+ assert.deepEqual(avoidSidebars(base,v,[],min),base);
+ assert.equal(base.left,620);
+ const wide={left:0,top:220,width:800,height:280};
+ assert.equal(avoidSidebars(wide,v,[left],min).width,652);
 });

@@ -1,4 +1,5 @@
 import { bindGeometry, makeEdges } from "./geometry.ts";
+import { measureSidebars } from "../adapters/steam/sidebars.ts";
 import { bindTarget } from "./target.ts";
 import { emptyContext, keypad } from "./t9.ts";
 import type { Ime } from "./t9.ts";
@@ -51,12 +52,12 @@ const styles = `
 .df-native-edge { pointer-events:none; }
 .df-t9 {
   pointer-events:auto; display:flex; flex-direction:column; gap:4px; padding:6px; color:#e8edf3;
-  background:#252a32; border-radius:12px; border:1px solid #535b68; user-select:none;
-  box-shadow:0 8px 24px #0006; font:15px system-ui,sans-serif; isolation:isolate;
+  background:rgba(37,42,50,var(--df-alpha,1)); border-radius:12px; border:1px solid rgba(135,147,162,.65); user-select:none;
+  box-shadow:0 4px 12px #0004; font:15px system-ui,sans-serif; isolation:isolate; text-shadow:0 1px 2px #000;
 }
 .df-t9 button, .df-edges button {
   min-height:0; min-width:0; font:inherit; font-weight:500; color:inherit; box-sizing:border-box;
-  border:0; border-radius:5px; background:#3e4652; touch-action:manipulation; cursor:pointer; padding:0 2px;
+  border:0; border-radius:5px; background:rgba(62,70,82,var(--df-key-alpha,1)); touch-action:manipulation; cursor:pointer; padding:0 2px;
 }
 .df-t9 button:active, .df-t9 button[aria-pressed=true] { background:#91c8e4; color:#17232e; }
 .df-t9 button:disabled { opacity:.45; }
@@ -65,7 +66,7 @@ const styles = `
   display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; }
 .df-starting button { padding:8px 14px; min-height:36px; }
 .df-bar { display:flex; align-items:center; gap:4px; height:28px; flex:none; min-width:0; }
-.df-bar button { width:36px; height:28px; font-size:18px; background:#353b45; }
+.df-bar button { width:36px; height:28px; font-size:18px; background:rgba(53,59,69,var(--df-key-alpha,1)); }
 .df-bar .df-paste { width:44px; font-size:13px; flex:none; }
 .df-composing { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#a9c3d5; font-size:13px; padding-left:4px; }
 .df-candidates { display:flex; align-items:stretch; gap:3px; height:36px; flex:none; min-width:0; border-bottom:1px solid #505864; padding-bottom:3px; }
@@ -76,25 +77,25 @@ const styles = `
 .df-hint { color:#8994a2; font-size:12px; align-self:center; padding-left:4px; }
 .df-body { flex:1; min-height:0; display:grid; grid-template-columns:42px minmax(0,1fr); gap:4px; }
 .df-body:not([data-language="中"]), .df-body[data-expanded="true"] { grid-template-columns:minmax(0,1fr); }
-.df-spell-choices { display:flex; flex-direction:column; gap:2px; overflow:auto; scrollbar-width:none; touch-action:pan-y; min-height:0; background:#303640; border-radius:6px; }
+.df-spell-choices { display:flex; flex-direction:column; gap:2px; overflow:auto; scrollbar-width:none; touch-action:pan-y; min-height:0; background:rgba(48,54,64,var(--df-key-alpha,1)); border-radius:6px; }
 .df-spell-choices button { flex:1 0 32px; min-height:32px; font-size:13px; touch-action:pan-y; background:transparent; }
 .df-spell-choices[data-composing="true"] button { flex:0 0 32px; }
 .df-spell-choices button:first-child { color:#a3d9f0; }
 .df-spell-choices span { font-size:11px; text-align:center; padding-top:5px; }
 .df-keys { min-width:0; min-height:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) 46px; grid-template-rows:repeat(3,minmax(0,1fr)); gap:4px; }
 .df-keys button { font-size:14px; }
-.df-keys .df-digit { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; background:#464f5c; }
+.df-keys .df-digit { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; background:rgba(70,79,92,var(--df-key-alpha,1)); }
 .df-digit small { font-size:10px; color:#b0b9c4; line-height:1; }
 .df-digit span { font-size:15px; font-weight:600; line-height:1.15; }
-.df-keys .df-utility { background:#343c47; }
+.df-keys .df-utility { background:rgba(52,60,71,var(--df-key-alpha,1)); }
 .df-keys .df-enter { background:#3c748a; font-size:19px; }
 .df-keys[data-language=EN] { grid-template-columns:repeat(20,minmax(0,1fr)); grid-template-rows:repeat(3,minmax(0,1fr)); column-gap:2px; }
 .df-keys[data-language=EN] button { font-size:14px; }
 .df-keys[data-language="123"] { grid-template-columns:repeat(7,minmax(0,1fr)); }
 .df-keys[data-language="符"] { grid-template-columns:repeat(6,minmax(0,1fr)); }
 .df-footer { display:grid; grid-template-columns:46px 52px minmax(0,1fr) 46px; gap:4px; height:38px; flex:none; }
-.df-footer button { font-size:13px; background:#343c47; }
-.df-footer .df-space { background:#46515e; }
+.df-footer button { font-size:13px; background:rgba(52,60,71,var(--df-key-alpha,1)); }
+.df-footer .df-space { background:rgba(70,81,94,var(--df-key-alpha,1)); }
 .df-expanded { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-auto-rows:minmax(34px,auto); gap:3px; overflow:auto; align-content:start; }
 .df-expanded > button { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-height:34px; font-size:14px; }
 .df-pages { grid-column:1/-1; display:flex; gap:8px; align-items:center; justify-content:center; min-height:34px; }
@@ -179,6 +180,10 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     Object.assign(shell.style, { left: box.left + "px", top: box.top + "px",
       width: box.width + "px", height: box.height + "px" });
   const parent = root.parentElement!;
+  const obstacles = product.settings.autoAvoid === false ? undefined : () => measureSidebars(host,owner,doc);
+  const alpha=Math.max(.2,Math.min(1,(product.settings.opacity??55)/100));
+  shell.style.setProperty('--df-alpha',String(alpha));
+  shell.style.setProperty('--df-key-alpha',String(alpha));
 
   function scheduleAudit(panel: HTMLElement, selector: string, kind: number) {
     if (stopped || auditFrame !== undefined) return;
@@ -214,7 +219,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       root.setAttribute("data-df-native", "");
       if (!bindGeometry({ panel: root, controls: edges, frame: product.settings.native,
         minimum: { width: Math.min(570, sourceWidth), height: Math.min(235, sourceHeight) },
-        reserveBottom: product.editing ? 40 : 0,
+        reserveBottom: product.editing ? 40 : 0, obstacles,
         resize(box) {
           const values = [box.left + "px", box.top + "px", sourceWidth + "px", sourceHeight + "px",
             String(box.width / sourceWidth), String(box.height / sourceHeight)];
@@ -394,7 +399,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       parent.append(shell);
       shieldControls();
       if (!bindGeometry({ panel: shell, controls: edges, frame: product.settings.t9,
-        minimum: { width: 300, height: 272 }, resize: setShellBox, report: product.save,
+        minimum: { width: 300, height: 272 }, obstacles, resize: setShellBox, report: product.save,
         fail: () => fallback("customSize"), signal, settled: () => { if (custom) auditCustom(); },
       })) return { release, invalidate };
 

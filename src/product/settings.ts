@@ -6,6 +6,8 @@ export type Settings = {
   enabled: boolean;
   layout: "native" | "t9";
   learning: boolean;
+  opacity?: number;
+  autoAvoid?: boolean;
   packId?: string; // Legacy settings omit this; resolved from layout until explicitly selected.
   native: Frame;
   t9: Frame;
@@ -13,7 +15,7 @@ export type Settings = {
 
 const key = "deckfloat.m1.settings.v1";
 export const defaults: Settings = {
-  enabled: false, layout: "native", learning: false,
+  enabled: false, layout: "native", learning: false, opacity: 55, autoAvoid: true,
   native: { x: 0.94, y: 0.85, width: 880, height: 315 },
   t9: { x: 0.94, y: 0.80, width: 320, height: 280 },
 };
@@ -35,6 +37,8 @@ export function loadSettings(storage: Pick<Storage, "getItem">): Settings {
       const pack = packForLayout(layout, raw.packId);
       return {
         enabled: raw.enabled === true, layout, learning: raw.learning === true,
+        opacity: typeof raw.opacity === 'number' && Number.isFinite(raw.opacity) ? clamp(raw.opacity,20,100) : defaults.opacity,
+        autoAvoid: raw.autoAvoid !== false,
         ...(raw.packId === pack.id ? { packId: pack.id } : {}),
         native: readFrame(raw.native, defaults.native), t9: readFrame(raw.t9, defaults.t9),
       };

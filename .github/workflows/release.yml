@@ -2,7 +2,7 @@ name: Build DeckFloat release
 on:
   push:
     tags: ['v*']
-    branches: ['develop', 'release/v*']
+    branches: ['develop', 'release/v*', 'dev/rc13-float']
   workflow_dispatch:
 permissions:
   contents: read

@@ -47,7 +47,7 @@ globalThis.SP_REACT = {
   useEffect: () => {},
   useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
 };
-globalThis.DFL = { PanelSection: "section", PanelSectionRow: "row", ButtonItem: "button", ToggleField: "toggle" };
+globalThis.DFL = { PanelSection: "section", PanelSectionRow: "row", ButtonItem: "button", ToggleField: "toggle", SliderField: "slider" };
 const { default: factory } = await import("../dist/index.js");
 assert.equal(typeof factory, "function");
 const plugin = factory();

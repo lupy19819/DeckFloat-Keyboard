@@ -1,4 +1,6 @@
 import { clamp } from "../layout/geometry.ts";
+import { avoidSidebars } from "./avoidance.ts";
+import type { Rect } from "./avoidance.ts";
 import { viewportFrame } from "./settings.ts";
 import type { Frame } from "./settings.ts";
 
@@ -8,6 +10,7 @@ export function bindGeometry(options: {
   frame: Frame;
   minimum: { width: number; height: number };
   reserveBottom?: number;
+  obstacles?: () => Rect[];
   resize: (box: ReturnType<typeof viewportFrame>) => void;
   report: (frame: Frame) => void;
   fail: () => void;
@@ -18,10 +21,13 @@ export function bindGeometry(options: {
   const doc = panel.ownerDocument;
   const vw = () => ({ width: doc.documentElement.clientWidth, height: Math.max(1, doc.documentElement.clientHeight - (options.reserveBottom ?? 0)) });
   let frame = options.frame;
-  let drag: { id: number; x: number; y: number; mode: string; base: Frame } | undefined;
+  let drag: { id: number; x: number; y: number; mode: string; base: Frame; start: Rect } | undefined;
+  let last: Rect | undefined;
+  const desired = () => { const size=vw(); const base=viewportFrame(frame,size,minimum); return options.obstacles?avoidSidebars(base,size,options.obstacles(),minimum):base; };
 
   function paint(): boolean {
-    const expected = viewportFrame(frame, vw(), minimum);
+    const expected = desired();
+    last = expected;
     resize(expected);
     const actual = panel.getBoundingClientRect();
     if ([actual.left - expected.left, actual.top - expected.top,
@@ -39,7 +45,7 @@ export function bindGeometry(options: {
     event.preventDefault();
     event.stopPropagation();
     try { button.setPointerCapture(event.pointerId); } catch { return; }
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, base: frame, mode: button.dataset.dfEdge! };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, base: frame, start: desired(), mode: button.dataset.dfEdge! };
   }
 
   function move(event: PointerEvent) {
@@ -48,7 +54,7 @@ export function bindGeometry(options: {
     const dy = event.clientY - drag.y;
     if (drag.base === frame && Math.hypot(dx, dy) < 4) return;
     const size = vw();
-    const startBox = viewportFrame(drag.base, size, minimum);
+    const startBox = drag.start;
     const width = drag.mode === "width" ? clamp(startBox.width + dx, Math.min(minimum.width, size.width), size.width) : drag.base.width;
     const height = drag.mode === "height" ? clamp(startBox.height + dy, Math.min(minimum.height, size.height), size.height) : drag.base.height;
     const next = viewportFrame({ ...drag.base, width, height }, size, minimum);
@@ -79,6 +85,13 @@ export function bindGeometry(options: {
     return passed;
   };
   doc.defaultView?.addEventListener("resize", paintSettled, { signal });
+  // Only while a keyboard session exists; no per-frame scanning, and no writes
+  // when geometry has not changed. Never persist the temporary displacement.
+  if(options.obstacles && doc.defaultView) {
+    const win=doc.defaultView;
+    const timer=win.setInterval(()=>{ if(drag||signal.aborted) return; const next=desired(); if(!last||(['left','top','width','height'] as const).some(k=>Math.abs(next[k]-last![k])>0.5)) paintSettled(); },100);
+    signal.addEventListener('abort',()=>win.clearInterval(timer),{once:true});
+  }
   return paintSettled();
 }
 

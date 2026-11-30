@@ -1,5 +1,5 @@
 import { callable, definePlugin, openFilePicker } from "@decky/api";
-import { ButtonItem, findModule, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
+import { ButtonItem, findModule, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
 import { createUpdateFlow } from "./product/updates.ts";
 import { importCredential } from "./product/credentials.ts";
 import { observeCredentialField, pasteCredentialField, validCredential } from "./product/credential-entry.ts";
@@ -327,6 +327,10 @@ export default definePlugin(() => {
         <PanelSectionRow>
           <ButtonItem onClick={() => change({ native: { ...defaults.native }, t9: { ...defaults.t9 } })}>恢复默认布局</ButtonItem>
         </PanelSectionRow>
+      </PanelSection>
+      <PanelSection title="悬浮外观">
+        <PanelSectionRow><SliderField label="九键背景不透明度" value={settings.opacity??55} min={20} max={100} step={5} showValue valueSuffix="%" onChange={value=>change({opacity:value})}/></PanelSectionRow>
+        <PanelSectionRow><ToggleField label="自动避让左右侧栏" checked={settings.autoAvoid!==false} onChange={value=>change({autoAvoid:value})}/></PanelSectionRow>
       </PanelSection>
       <PanelSection title="语言与输入">
         <PanelSectionRow><div>Steam 原生语言 · 系统内置</div></PanelSectionRow>

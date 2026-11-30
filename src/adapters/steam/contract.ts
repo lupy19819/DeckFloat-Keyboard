@@ -3,6 +3,7 @@ export type Owner = {
   MainRunningAppID?: number;
   VirtualKeyboardManager?: Manager;
   MenuStore?: { GetOpenSideMenu?(): number };
+  m_MenuStore?: { m_eOpenSideMenu?: number };
   History?: { location?: { pathname?: string }; listen?(callback: () => void): () => void };
 };
 export type Manager = {
@@ -15,7 +16,7 @@ export type Manager = {
 };
 type Registration = { unregister(): void };
 export type SteamHost = Window & {
-  SteamUIStore?: { ActiveWindowInstance?: Owner; WindowStore?: { SteamUIWindows?: Owner[] } };
+  SteamUIStore?: { ActiveWindowInstance?: Owner; WindowStore?: { SteamUIWindows?: Owner[]; GamepadUIMainWindowInstance?: Owner } };
   SteamClient?: {
     System?: {
       GetSystemInfo?(): Promise<{ nSteamVersion?: unknown }>;
