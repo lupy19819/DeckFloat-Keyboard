@@ -2,16 +2,19 @@
 import asyncio
 import json
 import os
+import tempfile
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 try:
+    import resource_manager as resources
     from update_credentials import CredentialSession
     from plugin_updates import check, prepare
     from decky_ime import RimeChild, runtime_paths
     from language_packs import CHINESE, resolve_pack
     from decky_runtime import install_platform, install_runtime, runtime_status
 except ModuleNotFoundError:
+    from py_modules import resource_manager as resources
     from py_modules.update_credentials import CredentialSession
     from py_modules.plugin_updates import check, prepare
     from py_modules.decky_ime import RimeChild, runtime_paths
@@ -63,6 +66,8 @@ class Plugin:
         self.update_lock = asyncio.Lock()
         self.credential_lock = asyncio.Lock()
         self.credentials = CredentialSession()
+        self.resource_task = None
+        self.resource_progress = {'phase':'idle','received':0,'total':0}
 
     async def credential_begin(self):
         async with self.credential_lock:
@@ -99,6 +104,78 @@ class Plugin:
     async def ime_cancel(self, owner):
         return await self.ime.cancel(owner)
 
+    def _resource_busy(self):
+        return self.resource_task is not None and not self.resource_task.done()
+
+    async def resource_info(self, pack_id):
+        paths = runtime_paths()
+        if resolve_pack(pack_id) != CHINESE or paths is None or not resources.install_platform():
+            return {'local':'unavailable','phase':'idle'}
+        return {**resources.local(paths[1]), **self.resource_progress, 'busy':self._resource_busy()}
+
+    async def resource_check(self, pack_id):
+        if resolve_pack(pack_id) != CHINESE or runtime_paths() is None or not resources.install_platform():
+            return {'status':'unavailable'}
+        return await asyncio.to_thread(resources.latest)
+
+    async def resource_start(self, pack_id, version, digest):
+        paths = runtime_paths()
+        if resolve_pack(pack_id) != CHINESE or paths is None or not resources.install_platform():
+            return {'status':'unavailable'}
+        if type(version) is not int or not isinstance(digest,str) or self.ime.unloaded:
+            return {'status':'invalid'}
+        if self._resource_busy() or self.update_lock.locked():
+            return {'status':'busy'}
+        self.resource_progress = {'phase':'checking','received':0,'total':0}
+        self.resource_task = asyncio.create_task(self._resource_install(paths[1],version,digest))
+        return {'status':'started'}
+
+    async def _resource_install(self, runtime, version, digest):
+        try:
+            offer = await asyncio.to_thread(resources.latest)
+            if offer.get('status') != 'available':
+                self.resource_progress['phase'] = offer.get('status','network')
+                return
+            if offer.get('version') != version or offer.get('sha256') != digest:
+                self.resource_progress['phase'] = 'changed'
+                return
+            if self.ime.unloaded:
+                self.resource_progress['phase'] = 'cancelled'
+                return
+            runtime.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            self.resource_progress = {'phase':'downloading','received':0,'total':offer['size']}
+            def progress(received,total):
+                self.resource_progress = {'phase':'downloading','received':received,'total':total}
+            with tempfile.TemporaryDirectory(prefix='.df-resource-download-',dir=runtime.parent) as directory:
+                source = Path(directory) / 'resource.tar.gz'
+                result = await asyncio.to_thread(resources.download,offer,source,progress)
+                if result != 'ready':
+                    self.resource_progress['phase'] = result
+                    return
+                async with self.ime.lock:
+                    if self.ime.unloaded or self.ime.token is not None:
+                        self.resource_progress['phase'] = 'active'
+                        return
+                    await self.ime._stop()
+                    self.resource_progress['phase'] = 'installing'
+                    self.resource_progress['phase'] = await asyncio.to_thread(resources.install_archive,source,runtime,offer)
+        except Exception:
+            self.resource_progress['phase'] = 'invalid'
+
+    async def resource_remove(self, pack_id):
+        paths = runtime_paths()
+        if resolve_pack(pack_id) != CHINESE or paths is None or self.ime.unloaded:
+            return {'status':'unavailable'}
+        if self._resource_busy():
+            return {'status':'busy'}
+        async with self.ime.lock:
+            if self._resource_busy() or self.ime.token is not None:
+                return {'status':'active'}
+            await self.ime._stop()
+            result = await asyncio.to_thread(resources.remove,paths[1])
+            self.resource_progress = {'phase':result,'received':0,'total':0}
+            return {'status':result}
+
     async def runtime_info(self, pack_id=CHINESE.id):
         if resolve_pack(pack_id) != CHINESE:
             return {"status": "unavailable", "directory": ""}
@@ -116,7 +193,7 @@ class Plugin:
         if paths is None or not install_platform():
             return {"status": "unavailable"}
         async with self.ime.lock:
-            if self.ime.unloaded:
+            if self.ime.unloaded or self._resource_busy():
                 return {"status": "unavailable"}
             worker = asyncio.create_task(asyncio.to_thread(install_runtime, path, paths[1]))
             try:
@@ -135,6 +212,8 @@ class Plugin:
 
     async def _unload(self):
         await self.ime.shutdown()
+        if self.resource_task is not None:
+            await asyncio.shield(self.resource_task)
 
     async def export_diagnostics(self, payload):
         if os.geteuid() == 0:

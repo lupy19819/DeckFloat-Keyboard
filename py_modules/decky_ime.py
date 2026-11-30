@@ -146,6 +146,9 @@ class RimeChild:
             try:
                 if self.unloaded or (owner is not None and owner in self.cancelled):
                     return {"status": "cancelled"}
+                status = runtime_status(runtime)
+                if status != "installed":
+                    return {"status": status}
                 engine_key = (runtime, learning, CHINESE.id)
                 if (self.child is not None and self.child.returncode is None and self.token is None
                         and self.engine_key == engine_key and self.idle_task is not None):

@@ -1,0 +1,7 @@
+# Language resource releases (RC12)
+
+The plugin release and language resource release are independent. The first approved resource is the original offline Rime x86-64 archive (61,741,444 bytes, SHA-256 `5e95b6f45b86bf64b0938bce2c7fa521d1c3fd6f8c030b2b955a6f12059412d3`). Publish it as an asset named `DeckFloat_Runtime.tar.gz` on a non-draft, non-prerelease release tagged `language-zh-Hans-t9-v1`. The client rejects mismatching v1 bytes. Future compatible revisions use increasing integer resource tags, the same asset name and GitHub's SHA-256 asset digest. Review provenance, redistribution licenses and compatibility before publishing each new executable resource. No third-party download URLs are accepted.
+
+RC12 manages the existing combined engine+dictionary archive, not yet separate engine and dictionaries. Legacy installations are recognized as compatible v1 without overwriting them. Online download verifies size, hash, paths and required files before replacement. Old runtime is renamed to a backup until replacement succeeds. The plugin refuses to replace or remove an active input engine. Personal learning and private directories remain untouched. File installation remains available. Uninstall falls back to Steam native. No Token is needed for resources.
+
+Resource publication is independent of the RC12 plugin build. Until the first asset is uploaded the client reports unpublished rather than pretending there is a downloadable pack.

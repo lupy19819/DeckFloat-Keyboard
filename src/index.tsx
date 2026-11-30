@@ -41,6 +41,12 @@ export default definePlugin(() => {
   const updateCheck = callable<[], UpdateOffer>("update_check");
   const updatePrepare = callable<[string, string], PreparedUpdate>("update_prepare");
   const updateFlow = createUpdateFlow(host, updateCheck, updatePrepare);
+  type ResourceLocal = {local:string;version?:number|null;legacy?:boolean;phase:string;busy?:boolean;received?:number;total?:number};
+  type ResourceOffer = {status:string;version?:number;sha256?:string;size?:number};
+  const resourceInfo = callable<[string], ResourceLocal>("resource_info");
+  const resourceCheck = callable<[string], ResourceOffer>("resource_check");
+  const resourceStart = callable<[string,number,string], {status:string}>("resource_start");
+  const resourceRemove = callable<[string], {status:string}>("resource_remove");
   const credentialBegin = callable<[], Challenge>("credential_begin");
   const credentialSave = callable<[string,string], CredentialResult>("credential_save");
   const credentialRemove = callable<[], CredentialResult>("credential_remove");
@@ -90,6 +96,69 @@ export default definePlugin(() => {
     const [exportStatus, setExportStatus] = useState("");
     const [runtimeMessage, setRuntimeMessage] = useState("");
     const [runtimeBusy, setRuntimeBusy] = useState(false);
+    const [resource, setResource] = useState<ResourceLocal>({local:"loading",phase:"idle"});
+    const [resourceOffer, setResourceOffer] = useState<ResourceOffer|null>(null);
+    const [resourceChecking, setResourceChecking] = useState(false);
+    const [resourceMessage, setResourceMessage] = useState("");
+    const [confirmRemove, setConfirmRemove] = useState(false);
+    const resourceClick = useRef(false);
+    const [showLegacyAuth, setShowLegacyAuth] = useState(false);
+    useEffect(() => {
+      let alive = true;
+      let pending = false;
+      const poll = async () => {
+        if (pending) return;
+        pending = true;
+        try { const r = await resourceInfo(chinesePack.id); if (alive) setResource(r); }
+        catch { if (alive) setResource({local:"unavailable",phase:"idle"}); }
+        finally { pending = false; }
+      };
+      void poll();
+      const timer = host.setInterval(poll, 1200);
+      return () => { alive = false; host.clearInterval(timer); };
+    }, []);
+    const resourceLabels: Record<string,string> = {
+      loading:"正在读取",installed:"已安装",missing:"未安装",incomplete:"文件不完整",permissions:"缺少权限",
+      unavailable:"当前环境不可用",unpublished:"资源尚未发布到 GitHub",network:"连接 GitHub 失败",
+      net_cert:"证书验证失败",net_tls:"TLS 握手失败",net_dns:"DNS 解析失败",net_connect:"连接失败",
+      net_timeout:"下载超时",rate:"GitHub 请求限流",checksum:"资源校验失败，未替换旧包",
+      invalid:"资源处理失败",active:"请关闭正在使用的键盘后重试",busy:"已有操作进行中",changed:"远程版本变化，请重新检查",
+      backup:"检测到待恢复的旧资源备份",installed_backup:"已安装，旧包备份保留",removed:"已卸载，保留个人词频",
+      checking:"正在确认资源版本",downloading:"正在下载",installing:"正在验证与安装",cancelled:"操作已取消",
+    };
+    const labelResource = (s:string) => resourceLabels[s] ?? "操作未完成";
+    async function checkResources() {
+      if (resourceClick.current || resource.busy || runtimeBusy) return;
+      resourceClick.current = true; setResourceChecking(true); setResourceMessage("");
+      try { const result=await resourceCheck(chinesePack.id); setResourceOffer(result);
+        if (result.status !== "available") setResourceMessage(labelResource(result.status)); }
+      catch { setResourceMessage("检查资源失败"); }
+      finally { resourceClick.current=false; setResourceChecking(false); }
+    }
+    async function installResource() {
+      if (resourceClick.current || resource.busy || runtimeBusy || !resourceOffer?.version || !resourceOffer.sha256) return;
+      resourceClick.current=true; setResourceChecking(true); setResourceMessage("");
+      try {
+        const r=await resourceStart(chinesePack.id,resourceOffer.version,resourceOffer.sha256);
+        if (r.status === "started") setResource({...resource,busy:true,phase:"checking"});
+        else setResourceMessage(labelResource(r.status));
+      } catch { setResourceMessage("启动下载失败"); }
+      finally {resourceClick.current=false;setResourceChecking(false);}
+    }
+    async function uninstallResource() {
+      if (resourceClick.current || resource.busy || runtimeBusy) return;
+      if (!confirmRemove) {setConfirmRemove(true);return;}
+      resourceClick.current=true;setResourceChecking(true);setConfirmRemove(false);
+      try {
+        const r=await resourceRemove(chinesePack.id);
+        if (r.status==="removed" || r.status==="missing") {
+          change({layout:"native"});
+          setResource({...resource,local:"missing",legacy:false,version:null,phase:"removed"});
+        }
+        setResourceMessage(labelResource(r.status));
+      } catch {setResourceMessage("卸载失败");}
+      finally {resourceClick.current=false;setResourceChecking(false);}
+    }
     const [showUpdateHelp, setShowUpdateHelp] = useState(false);
     const [showCredential, setShowCredential] = useState(false);
     const [credentialMessage, setCredentialMessage] = useState("");
@@ -260,11 +329,21 @@ export default definePlugin(() => {
         </PanelSectionRow>
       </PanelSection>
       <PanelSection title="语言与输入">
+        <PanelSectionRow><div>Steam 原生语言 · 系统内置</div></PanelSectionRow>
+        <PanelSectionRow><div style={{lineHeight:1.5}}>简体中文 · 九键拼音<br/>{labelResource(resource.local)}{resource.local==="installed" ? (resource.version ? " · 资源 v"+resource.version : " · 旧版兼容资源") : ""}</div></PanelSectionRow>
+        <PanelSectionRow><ButtonItem disabled={resourceChecking || resource.busy || runtimeBusy} onClick={checkResources}>检查语言包更新</ButtonItem></PanelSectionRow>
+        {resourceOffer?.status==="available" && <PanelSectionRow><div>在线资源 v{resourceOffer.version} · {((resourceOffer.size??0)/1048576).toFixed(1)} MB</div></PanelSectionRow>}
+        {resourceOffer?.status==="available" && resourceOffer.version && (resource.local!=="installed" || resourceOffer.version>(resource.version??1)) && <PanelSectionRow><ButtonItem disabled={resourceChecking || resource.busy || runtimeBusy || updateBusy} onClick={installResource}>{resource.local==="installed" ? "下载并更新中文语言包" : "下载并安装中文语言包"}</ButtonItem></PanelSectionRow>}
+        {resourceOffer?.status==="available" && resource.local==="installed" && (resourceOffer.version??0)<=(resource.version??1) && <PanelSectionRow><div>中文语言包已是最新兼容版本</div></PanelSectionRow>}
+        {resource.phase!=="idle" && <PanelSectionRow><div role="status">{labelResource(resource.phase)}{resource.phase==="downloading" && resource.total ? " "+Math.floor((resource.received??0)*100/resource.total)+"%" : ""}</div></PanelSectionRow>}
+        {resourceMessage && <PanelSectionRow><div role="status">{resourceMessage}</div></PanelSectionRow>}
+        {(resource.local==="installed" || resource.local==="incomplete" || resource.local==="permissions") && <PanelSectionRow><ButtonItem disabled={resourceChecking || resource.busy || runtimeBusy} onClick={uninstallResource}>{confirmRemove?"确认卸载（保留词频）":"卸载中文语言包"}</ButtonItem></PanelSectionRow>}
+        {confirmRemove && <PanelSectionRow><ButtonItem onClick={()=>setConfirmRemove(false)}>取消卸载</ButtonItem></PanelSectionRow>}
         <PanelSectionRow>
           <div>当前输入方案：{packForLayout(settings.layout, settings.packId).label}</div>
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem disabled={runtimeBusy} onClick={install}>从文件安装中文语言包</ButtonItem>
+          <ButtonItem disabled={runtimeBusy || resource.busy || resourceChecking} onClick={install}>从文件安装中文语言包</ButtonItem>
         </PanelSectionRow>
         {runtimeMessage && <PanelSectionRow><div>{runtimeMessage}</div></PanelSectionRow>}
         <PanelSectionRow>
@@ -285,6 +364,8 @@ export default definePlugin(() => {
           {update.phase === "confirmation" && <PanelSectionRow><ButtonItem onClick={updateFlow.returnFromDialog}>已关闭确认窗口，返回更新</ButtonItem></PanelSectionRow>}
         </>}
         {update.phase === "verify" && <PanelSectionRow><ButtonItem onClick={updateFlow.recover}>安装窗口已关闭，重新检查</ButtonItem></PanelSectionRow>}
+        <PanelSectionRow><ToggleField label="高级：私有仓库授权（公开仓库不需要）" checked={showLegacyAuth} disabled={savingCredential} onChange={value=>{setShowLegacyAuth(value);if(!value)setShowCredential(false);}}/></PanelSectionRow>
+        {showLegacyAuth && <>
         <PanelSectionRow><ToggleField label="配置 GitHub 只读授权" checked={showCredential} disabled={updateBusy || savingCredential} onChange={value=>{setEntryState("empty");setShowCredential(value);setCredentialMessage("");}}/></PanelSectionRow>
         {showCredential && <>
           <PanelSectionRow><div style={{fontSize:13}}>在 GitHub 创建仅限 DeckFloat-Keyboard、Contents 只读的 Fine-grained Token。复制后在这里粘贴，不需要终端。公开仓库无需授权。</div></PanelSectionRow>
@@ -296,6 +377,7 @@ export default definePlugin(() => {
           <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={removeCredential}>移除本地授权</ButtonItem></PanelSectionRow>
         </>}
         {credentialMessage && <PanelSectionRow><div role="status">{credentialMessage}</div></PanelSectionRow>}
+        </>}
         <PanelSectionRow><ToggleField label="更新帮助与私有仓库授权" checked={showUpdateHelp} onChange={setShowUpdateHelp}/></PanelSectionRow>
         {(showUpdateHelp || update.phase === "auth") && <PanelSectionRow><div style={{fontSize:13,lineHeight:1.5,overflowWrap:"anywhere"}}>
           私有测试仓库需要一次只读授权。请在 GitHub 创建仅限 DeckFloat-Keyboard 仓库的 Fine-grained token，Contents 权限设为 Read-only。在上方「配置 GitHub 只读授权」粘贴并保存。若当前客户端不支持安全录入，再按文档使用本地配置方式。公开仓库不需要令牌。不要在键盘界面或聊天中输入令牌。<br/>说明：github.com/lupy19819/DeckFloat-Keyboard/blob/develop/docs/updates.md<br/>若安装失败，请从 GitHub Releases 下载原版本 ZIP，通过 Decky 开发者菜单的本地 ZIP 安装恢复。

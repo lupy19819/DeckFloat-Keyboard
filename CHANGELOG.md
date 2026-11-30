@@ -1,3 +1,7 @@
+## v0.1.13-m1-rc.12
+
+- First-party language resource catalog, online install/update, progress and protected uninstall; retain legacy runtime and personal data.
+
 ## v0.1.12-m1-rc.11
 
 - Explicit verified CA context for GitHub HTTPS and redacted network diagnostics.
