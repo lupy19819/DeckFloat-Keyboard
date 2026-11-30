@@ -1,0 +1,164 @@
+"""User-initiated update checks; no automatic installation or credential RPC."""
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+
+API = 'https://api.github.com/repos/lupy19819/DeckFloat-Keyboard'
+NAME = 'DeckFloat Keyboard M0'
+ASSET = 'DeckFloat.zip'
+LIMIT = 8 * 1024 * 1024
+VERSION = re.compile(r'v?(\d+)\.(\d+)\.(\d+)(?:-m(\d+)-rc\.(\d+))?\Z')
+
+
+def version_key(value):
+    match = VERSION.fullmatch(value) if isinstance(value, str) else None
+    if not match or len(value) > 64:
+        return None
+    a, b, c, m, rc = match.groups()
+    return (int(a), int(b), int(c), m is None, int(m or 0), int(rc or 0))
+
+
+def token():
+    home = os.environ.get('DECKY_USER_HOME')
+    if not home or not Path(home).is_absolute():
+        return ''
+    path = Path(home) / '.config/deckfloat/github-token'
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'r') as f:
+            info = os.fstat(f.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077 or info.st_size > 512:
+                return ''
+            value = f.read(513).strip()
+        return value if re.fullmatch(r'github_pat_[A-Za-z0-9_]{20,450}', value) else ''
+    except (OSError, UnicodeError):
+        return ''
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def request(url, credential='', binary=False):
+    headers = {'User-Agent': 'DeckFloat-Keyboard', 'Accept': 'application/octet-stream' if binary else 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+    if credential:
+        headers['Authorization'] = 'Bearer ' + credential
+    opener = urllib.request.build_opener(NoRedirect())
+    try:
+        response = opener.open(urllib.request.Request(url, headers=headers), timeout=15)
+    except urllib.error.HTTPError as e:
+        if not binary or e.code not in (301, 302, 303, 307, 308):
+            raise
+        location = e.headers.get('Location', '')
+        e.close()
+        target = urllib.parse.urlsplit(location)
+        if target.scheme != 'https' or target.hostname not in ('release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'github-releases.githubusercontent.com') or target.username or target.password or target.port not in (None, 443):
+            raise ValueError('redirect')
+        # Do not forward GitHub credentials to the signed asset host.
+        response = opener.open(urllib.request.Request(location, headers={'User-Agent': 'DeckFloat-Keyboard'}), timeout=30)
+    with response:
+        data = response.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError('size')
+    return data
+
+
+def installed_version():
+    return json.loads((Path(__file__).resolve().parents[1] / 'package.json').read_text())['version']
+
+
+def candidate(releases, current):
+    current_key = version_key(current)
+    if current_key is None or not isinstance(releases, list):
+        raise ValueError('version')
+    choices = []
+    for release in releases:
+        if not isinstance(release, dict) or release.get('draft') is not False:
+            continue
+        version = release.get('tag_name')
+        key = version_key(version)
+        if key is None or key <= current_key:
+            continue
+        assets = [a for a in release.get('assets', []) if isinstance(a, dict) and a.get('name') == ASSET and a.get('state') == 'uploaded']
+        if len(assets) != 1:
+            continue
+        a = assets[0]
+        digest = a.get('digest') or ''
+        if not re.fullmatch(r'sha256:[a-f0-9]{64}', digest) or type(a.get('id')) is not int or a['id'] <= 0 or type(a.get('size')) is not int or not 0 < a['size'] <= LIMIT:
+            continue
+        choices.append((key, {'version': version.removeprefix('v'), 'asset': a['id'], 'sha256': digest[7:], 'size': a['size'], 'notes': str(release.get('body') or '')[:1500]}))
+    return max(choices, key=lambda x: x[0])[1] if choices else None
+
+
+def check():
+    current = installed_version()
+    try:
+        releases = json.loads(request(API + '/releases?per_page=100', token()))
+        result = candidate(releases, current)
+        return {'status': 'available' if result else 'current', 'current': current, **(result or {})}
+    except urllib.error.HTTPError as e:
+        return {'status': 'auth' if e.code in (401, 403, 404) else 'network', 'current': current}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {'status': 'network', 'current': current}
+
+
+def validate_archive(path, expected):
+    with zipfile.ZipFile(path) as z:
+        entries = z.infolist()
+        if not 0 < len(entries) <= 512 or sum(e.file_size for e in entries) > 32 * 1024 * 1024:
+            raise ValueError('archive size')
+        seen = set()
+        for e in entries:
+            p = PurePosixPath(e.filename)
+            mode = e.external_attr >> 16
+            if p.is_absolute() or len(p.parts) < 2 or p.parts[0] != NAME or '..' in p.parts or '\\' in e.filename or p in seen or e.flag_bits & 1 or stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR):
+                raise ValueError('archive entry')
+            seen.add(p)
+        required = ['plugin.json', 'package.json', 'main.py', 'dist/index.js']
+        if any(PurePosixPath(NAME, name) not in seen for name in required) or z.testzip() is not None:
+            raise ValueError('missing files')
+        plugin = json.loads(z.read(NAME + '/plugin.json'))
+        package = json.loads(z.read(NAME + '/package.json'))
+        if plugin.get('name') != NAME or plugin.get('flags') != [] or plugin.get('api_version') != 1 or package.get('name') != 'deckfloat-keyboard' or package.get('version') != expected or 'remote_binary' in package:
+            raise ValueError('identity')
+
+
+def prepare(version, digest):
+    # Refresh metadata and bind confirmation to the exact release and hash displayed.
+    offer = check()
+    if offer['status'] != 'available' or offer['version'] != version or offer['sha256'] != digest:
+        return {'status': 'changed'}
+    directory = os.environ.get('DECKY_PLUGIN_RUNTIME_DIR', '')
+    if not directory or not Path(directory).is_absolute() or os.geteuid() == 0:
+        return {'status': 'unavailable'}
+    try:
+        payload = request(API + '/releases/assets/' + str(offer['asset']), token(), True)
+        if len(payload) != offer['size'] or hashlib.sha256(payload).hexdigest() != digest:
+            return {'status': 'checksum'}
+        stage = Path(directory) / 'updates'
+        stage.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if stage.is_symlink() or stage.stat().st_uid != os.geteuid() or stage.stat().st_mode & 0o077:
+            return {'status': 'unavailable'}
+        # Unique per digest: a later check cannot replace an archive awaiting Decky's dialog.
+        destination = stage / (digest + '.zip')
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=stage, delete=False) as f:
+                temporary = Path(f.name)
+                f.write(payload)
+            validate_archive(temporary, version)
+            temporary.replace(destination)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        return {'status': 'ready', 'path': str(destination), 'sha256': digest, 'version': version}
+    except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile, RuntimeError):
+        return {'status': 'invalid'}

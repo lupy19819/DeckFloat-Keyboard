@@ -6,10 +6,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 try:
+    from plugin_updates import check, prepare
     from decky_ime import RimeChild, runtime_paths
     from language_packs import CHINESE, resolve_pack
     from decky_runtime import install_platform, install_runtime, runtime_status
 except ModuleNotFoundError:
+    from py_modules.plugin_updates import check, prepare
     from py_modules.decky_ime import RimeChild, runtime_paths
     from py_modules.language_packs import CHINESE, resolve_pack
     from py_modules.decky_runtime import install_platform, install_runtime, runtime_status
@@ -56,6 +58,14 @@ def _valid(payload):
 class Plugin:
     def __init__(self):
         self.ime = RimeChild()
+        self.update_lock = asyncio.Lock()
+
+    async def update_check(self):
+        return await asyncio.to_thread(check)
+
+    async def update_prepare(self, version, digest):
+        async with self.update_lock:
+            return await asyncio.to_thread(prepare, version, digest)
 
     async def ime_open(self, learning, owner=None, pack_id=CHINESE.id):
         return await self.ime.open(learning, owner, pack_id)

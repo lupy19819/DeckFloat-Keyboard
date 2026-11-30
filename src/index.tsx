@@ -1,5 +1,7 @@
 import { callable, definePlugin, openFilePicker } from "@decky/api";
 import { ButtonItem, findModule, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
+import { requestInstall } from "./product/updates.ts";
+import type { UpdateOffer, PreparedUpdate } from "./product/updates.ts";
 import { defaults, loadSettings, saveSettings } from "./product/settings.ts";
 import type { Frame, Settings } from "./product/settings.ts";
 import { chinesePack, packForLayout } from "./product/languages.ts";
@@ -31,6 +33,8 @@ export default definePlugin(() => {
   const exportDiagnostics = callable<[ReturnType<typeof controller.getDiagnostics>], { status: string }>("export_diagnostics");
   const runtimeInfo = callable<[string], { status: string; directory: string; start?: string }>("runtime_info");
   const runtimeInstall = callable<[string, string], { status: string }>("runtime_install");
+  const updateCheck = callable<[], UpdateOffer>("update_check");
+  const updatePrepare = callable<[string, string], PreparedUpdate>("update_prepare");
   const ime: Ime = {
     open: callable("ime_open"), cancel: callable("ime_cancel"), action: callable("ime_action"), close: callable("ime_close"), purgeIdle: callable("ime_purge_idle"),
   };
@@ -73,6 +77,26 @@ export default definePlugin(() => {
     const [exportStatus, setExportStatus] = useState("");
     const [runtimeMessage, setRuntimeMessage] = useState("");
     const [runtimeBusy, setRuntimeBusy] = useState(false);
+    const [offer, setOffer] = useState<UpdateOffer | null>(null);
+    const [updateBusy, setUpdateBusy] = useState(false);
+    const [updateMessage, setUpdateMessage] = useState("");
+    async function checkUpdate() {
+      setUpdateBusy(true); setOffer(null); setUpdateMessage("正在检查更新…");
+      try {
+        const next = await updateCheck(); setOffer(next);
+        setUpdateMessage(next.status === "available" ? "发现新版本" : next.status === "current" ? "暂无可安装的新版本" : next.status === "auth" ? "私有仓库需要本地只读令牌，请参照更新说明" : "无法检查更新，请检查网络后重试");
+      } catch { setUpdateMessage("更新服务不可用"); } finally { setUpdateBusy(false); }
+    }
+    async function confirmUpdate() {
+      if (!offer?.version || !offer.sha256) return;
+      setUpdateBusy(true); setUpdateMessage("正在下载并校验…");
+      try {
+        const result = await updatePrepare(offer.version, offer.sha256);
+        if (result.status === "changed") { setOffer(null); setUpdateMessage("发布版本已变化，请重新检查"); }
+        else if (await requestInstall(host, offer, result)) { setOffer(null); setUpdateMessage("请在 Decky 确认窗口中完成安装"); }
+        else setUpdateMessage("下载校验或 Decky 安装接口不可用，当前版本未修改");
+      } catch { setUpdateMessage("更新未完成，请重试"); } finally { setUpdateBusy(false); }
+    }
     async function install() {
       setRuntimeBusy(true);
       try {
@@ -124,6 +148,13 @@ export default definePlugin(() => {
     const report = useSyncExternalStore(controller.subscribe, controller.getReport);
     return (
       <PanelSection title="DeckFloat Keyboard">
+        {offer?.current && <PanelSectionRow><div>当前版本：{offer.current}</div></PanelSectionRow>}
+        <PanelSectionRow><ButtonItem disabled={updateBusy} onClick={checkUpdate}>检查更新</ButtonItem></PanelSectionRow>
+        {updateMessage && <PanelSectionRow><div>{updateMessage}</div></PanelSectionRow>}
+        {offer?.status === "available" && <>
+          <PanelSectionRow><div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>新版：{offer.version}{"\n"}{offer.notes}</div></PanelSectionRow>
+          <PanelSectionRow><ButtonItem disabled={updateBusy} onClick={confirmUpdate}>确认安装</ButtonItem></PanelSectionRow>
+        </>}
         <PanelSectionRow>
           <ToggleField label="启用 DeckFloat 键盘" checked={settings.enabled} onChange={value => change({ enabled: value })} />
         </PanelSectionRow>

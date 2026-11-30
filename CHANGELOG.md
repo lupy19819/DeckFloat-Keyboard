@@ -1,3 +1,8 @@
+## v0.1.6-m1-rc.5
+
+- User-initiated GitHub release checks, validated downloads and Decky confirmation.
+- Private repository read-only credential support; no automatic installation.
+
 # v0.1.5-m1-rc.4
 
 - 优先挂载九键，短时安全等待和原生回退，降低唤起闪现。

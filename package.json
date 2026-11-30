@@ -1,6 +1,6 @@
 {
   "name": "deckfloat-keyboard",
-  "version": "0.1.5-m1-rc.4",
+  "version": "0.1.6-m1-rc.5",
   "private": true,
   "type": "module",
   "license": "BSD-3-Clause",
@@ -8,7 +8,7 @@
   "engines": {"node": ">=24.11.1 <25"},
   "scripts": {
     "build": "tsc --noEmit && rollup -c",
-    "test": "node --test tests/unit.test.ts tests/edit.test.ts tests/spelling.test.ts tests/languages.test.ts && node tests/browser.mjs && node tests/bundle.mjs && python3 -B -m unittest discover -s tests -p 'test_*.py'",
+    "test": "node --test tests/unit.test.ts tests/edit.test.ts tests/spelling.test.ts tests/languages.test.ts tests/updates.test.ts && node tests/browser.mjs && node tests/bundle.mjs && python3 -B -m unittest discover -s tests -p 'test_*.py'",
     "build:offline": "node scripts/build-offline.mjs",
     "test:rc2": "node tests/rc2-browser.mjs",
     "test:rc3": "node tests/rc3-browser.mjs",

@@ -16,7 +16,7 @@ Object.assign(globalThis.window, {
         if (!selected) throw new Error("cancelled");
         return selected;
       }, callable(method) {
-        assert.ok(["export_diagnostics", "ime_open", "ime_cancel", "ime_action", "ime_close", "runtime_info", "runtime_install", "ime_purge_idle"].includes(method));
+        assert.ok(["export_diagnostics", "ime_open", "ime_cancel", "ime_action", "ime_close", "runtime_info", "runtime_install", "ime_purge_idle", "update_check", "update_prepare"].includes(method));
         if (method === "ime_purge_idle") return async () => ({status:"closed"});
         if (method === "runtime_info") return async () => ({status: runtimeStatus, start: "/home/deck", directory: "/data/t9-runtime"});
         if (method === "runtime_install") return async path => {

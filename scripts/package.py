@@ -70,7 +70,8 @@ def main():
     install = {**base, **{name: ROOT / name for name in ("dist/index.js", "dist/index.js.map")}}
     for name in ("LICENSE", "package.json", "src/index.ts", "src/types.ts", "src/types.d.ts"):
         install[f"third-party/decky-api/{name}"] = API / name
-    dev = {**base, ".gitignore": ROOT / ".gitignore"}
+    dev = {**base, ".gitignore": ROOT / ".gitignore",
+           ".github/workflows/release.yml": ROOT / ".github/workflows/release.yml"}
     for folder, suffixes in (
         ("backend", {".c", ".h"}), ("prototype", {".html", ".css", ".mjs", ".py"}),
         ("scripts", {".py", ".sh", ".mjs", ".js"}), ("tests", {".mjs", ".ts", ".py"}),
