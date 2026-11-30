@@ -1,4 +1,5 @@
 import { keyboardRoot, nonSecretTarget } from "../adapters/steam/contract.ts";
+import { openMenu, insideMenu } from "../adapters/steam/sidebars.ts";
 import type { Owner, SteamHost } from "../adapters/steam/contract.ts";
 
 export function bindTarget(host: SteamHost, owner: Owner, root: HTMLElement) {
@@ -22,8 +23,13 @@ export function bindTarget(host: SteamHost, owner: Owner, root: HTMLElement) {
   }
 
   function read() {
-    if (!document.hasFocus() || owner.MenuStore?.GetOpenSideMenu?.() !== 0) return;
-    return identity();
+    if (!document.hasFocus()) return;
+    const current=identity();
+    if(!current) return;
+    const menu=openMenu(host,owner);
+    if(menu===0) return current;
+    if((menu===1||menu===2)&&nonSecretTarget(current.active)&&insideMenu(document,current.active,menu)) return current;
+    return undefined;
   }
   function same(previous: ReturnType<typeof identity>, next: ReturnType<typeof identity>) {
     return !!previous && !!next && previous.active === next.active && previous.route === next.route &&
@@ -79,5 +85,6 @@ export function bindTarget(host: SteamHost, owner: Owner, root: HTMLElement) {
     }
     return ok;
   }
-  return { read, matches, sameRecipient: same, changed, commit, paste };
+  function sensitive() { const el=document.activeElement; return !!el && !!el.matches("input,textarea,[contenteditable=true]") && !nonSecretTarget(el); }
+  return { read, matches, sameRecipient: same, changed, sensitive, commit, paste };
 }

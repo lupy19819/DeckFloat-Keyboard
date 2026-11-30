@@ -81,8 +81,8 @@ try {
    await tap('撤销拼音选择',spelling);await waitComp('4 4');
    await tap('ge',spelling);await waitComp("ge'4");
    await tap('展开候选');await custom.locator('.df-expanded').waitFor();await audit();if(process.env.DF_SCREENSHOTS){await custom.screenshot({path:process.env.DF_SCREENSHOTS+'/expanded-'+width+'.png'});}await tap('下一页');await custom.getByText('更多候选 · 第 2 页',{exact:true}).waitFor();await tap('上一页');await custom.getByText('更多候选 · 第 1 页',{exact:true}).waitFor();await tap('收起候选');await tap('哥哥');await page.waitForFunction(()=>document.querySelector('#target').value==='哥哥');
-   // Text target change cannot reuse previous preedit.
-   await tap('4 GHI');await waitComp('4');await page.locator('#another').focus();await waitComp('');
+   // Ordinary target changes retain preedit; sensitive targets clear it.
+   await tap('4 GHI');await waitComp('4');await page.locator('#another').focus();await waitComp('4');await tap('⌫');await waitComp('');
    await tap('2 ABC');await waitComp('2');await page.locator('#secret').focus();await waitComp('');
    const before=await page.evaluate(()=>window.calls.length);await tap('，');await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>window.calls.length),before);assert.equal(await page.locator('#secret').inputValue(),'');
    await target.focus();

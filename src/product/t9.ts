@@ -32,6 +32,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
   let state = emptyContext;
   let busy = false;
   let notice = "";
+  let awaiting = false;
   let lastSpelling = "";
   let expanded = false, tools = false;
   let lastCandidates = "";
@@ -229,14 +230,15 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
       choices.scrollTop = 0;
     }
     for (const control of choices.querySelectorAll("button")) control.disabled = busy && Boolean(state.preedit);
-    const cs = JSON.stringify([state.preedit, state.candidates, state.page, state.lastPage, expanded, tools, mode, symbolPage]);
+    const cs = JSON.stringify([state.preedit, state.candidates, state.page, state.lastPage, expanded, tools, mode, symbolPage,awaiting]);
     if (cs !== lastCandidates) {
       lastCandidates = cs;
       candidate.replaceChildren(); expandedArea.replaceChildren();
       const words = doc.createElement("div"); words.className = "df-words";
       const more = button(expanded ? "⌃" : "⌄", () => { if (busy || !state.candidates.length) return; expanded = !expanded; tools = false; render(); onKeysChanged(); });
       more.setAttribute("aria-label", expanded ? "收起候选" : "展开候选"); more.disabled = !state.candidates.length;
-      if (chineseMode && state.candidates.length) {
+      if (awaiting) { words.append(button("确认待提交文字",()=>{if(!busy)choose(["","retry",true]);})); }
+      else if (chineseMode && state.candidates.length) {
         state.candidates.forEach((label, index) => {
           const word = button(label, () => { if (!busy) choose(["", "select " + index, true]); });
           word.title = label;
@@ -266,7 +268,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
 
   drawKeys();
   render();
-  return { bar, candidate, body, footer, stopRepeat, update(context: Context, pending: boolean, feedback = "") {
-    state = context; busy = pending; notice = feedback; render();
+  return { bar, candidate, body, footer, stopRepeat, update(context: Context, pending: boolean, feedback = "", waiting = false) {
+    state = context; busy = pending; notice = feedback; awaiting=waiting; render();
   } };
 }

@@ -249,16 +249,19 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       let context = emptyContext;
       let notice = "";
       let activeTarget: ReturnType<typeof target.read>;
+      let recipientEpoch=0;
+      let pendingText="";
       const auditCustom = () => scheduleAudit(shell, ".df-keys button:not(:disabled),.df-bar button,.df-footer button,.df-edges button,.df-tools button,.df-candidates > button:not(:disabled)", 2);
       let checkQueued = false;
       recheck = () => {
         keyUI.stopRepeat();
-        if (target.changed(activeTarget)) resetComposition(1);
+        if (target.sensitive()) { pendingText=""; resetComposition(1); }
+        if (target.changed(activeTarget) || !target.read()) recipientEpoch++;
         if (checkQueued) return;
         checkQueued = true;
         win.setTimeout(() => {
           checkQueued = false;
-          if (!stopped && target.changed(activeTarget)) resetComposition(1);
+          if (!stopped && target.sensitive()) { pendingText=""; resetComposition(1); }
         }, 0);
       };
       async function runEngine(command: string) {
@@ -271,15 +274,13 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         const plansSubmit = !action || value === "space" || value === "enter" || value === "paste" || value.startsWith("select ");
         if (!token || pending >= 24 || stopped || !snapshot || (held && pending)) {
           if (plansSubmit && !stopped) trace("productSubmit", snapshot ? 5 : 2);
-          if (!snapshot && target.changed(activeTarget)) resetComposition(1);
+          if (target.sensitive()) { pendingText=""; resetComposition(1); }
           if (!snapshot && !stopped) status("等待当前输入框恢复焦点");
           return;
         }
-        if (activeTarget && !target.sameRecipient(activeTarget, snapshot)) {
-          if (target.changed(activeTarget)) resetComposition(1);
-          else { status("等待当前输入框恢复焦点"); return; }
-        }
+        if (activeTarget && !target.sameRecipient(activeTarget, snapshot)) recipientEpoch++;
         activeTarget = snapshot;
+        const recipientTicket=recipientEpoch;
         status("九键可用 · 使用原生文字会话");
         const ticket = generation;
         let rejectedCommit = false;
@@ -288,15 +289,24 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         queue = queue.then(async () => {
           const current = () => {
             if (stopped || ticket !== generation) return false;
-            if (!target.matches(snapshot)) {
-              if (target.changed(snapshot)) resetComposition(1);
-              return false;
-            }
+            if (target.sensitive()) { pendingText=""; resetComposition(1); return false; }
             return true;
           };
           const rejectedSession = () => { if (plansSubmit) trace("productSubmit", 2); };
           if (!current()) { rejectedSession(); return; }
           if (held && !held()) return;
+          const recipientCurrent=()=>recipientTicket===recipientEpoch&&target.matches(snapshot);
+          if(pendingText) {
+            if(!recipientCurrent()) return;
+            if(value==="clear"||value==="back") { pendingText=""; notice=""; return; }
+            if(value==="enter"||value==="space"||value==="retry") {
+              if(target.commit(snapshot,pendingText)!==1) { notice="提交失败，请重试"; return; }
+              pendingText=""; notice=""; return;
+            }
+            notice="有待确认文字，按回车确认或删除取消"; return;
+          }
+          if(value==="retry") return;
+          if(!recipientCurrent() && (plansSubmit || value==="back")) { rejectedSession(); return; }
           notice = "";
           if (clearComposition) {
             const result = await runEngine("clear");
@@ -310,9 +320,13 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           const result = await applyKey(context, value, action, {
             current,
             action: async command => { const next = await runEngine(command); engineAdvanced = true; return next; },
-            paste: () => target.paste(snapshot),
+            paste: () => recipientCurrent() && target.paste(snapshot),
             commit: (text, editing) => {
               if (held && !held()) return true;
+              if (!recipientCurrent()) {
+                if(!editing && !target.sensitive()) { pendingText+=text; return true; }
+                return true;
+              }
               const code = target.commit(snapshot, text, editing);
               if (!editing || code !== 1) trace("productSubmit", code);
               rejectedCommit = code !== 1;
@@ -322,12 +336,12 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           if (!result) { rejectedSession(); if (engineAdvanced && ticket === generation) resetComposition(2); }
           if (result && current()) {
             context = result.context;
-            notice = result.notice;
+            notice = pendingText ? "待确认："+pendingText : result.notice;
           }
         }).catch(() => fallback(rejectedCommit ? "submit" : "input"))
           .finally(() => {
             pending--;
-            if (!stopped) keyUI.update(clearComposition ? emptyContext : context, pending > 0, clearComposition ? "" : notice);
+            if (!stopped) keyUI.update(clearComposition ? emptyContext : context, pending > 0, clearComposition ? "" : pendingText ? "待确认："+pendingText : notice, Boolean(pendingText));
           });
       }, () => product.useNative(), signal, () => { if (custom) auditCustom(); });
 

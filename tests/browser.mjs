@@ -319,6 +319,8 @@ try {
       await page.waitForFunction(() => !document.querySelector(".df-candidates")?.textContent.includes("你"));
       assert.equal(await page.locator("#another").inputValue(), "");
       assert.equal(await target.inputValue(), "你q2，");
+      await custom.getByRole("button", { name: "确认待提交文字", exact: true }).tap();
+      await page.waitForFunction(()=>document.querySelector("#another").value==="你");
       await custom.getByRole("button", { name: "键盘工具", exact: true }).tap();
       await custom.getByRole("button", { name: "原生键盘", exact: true }).tap();
       await custom.waitFor({ state: "detached" });
