@@ -1,0 +1,24 @@
+name: Prepare language resource v1 release
+on:
+  push:
+    branches: ['resource-publish/zh-Hans-t9-v1']
+permissions:
+  contents: read
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Prepare draft for verified original resource
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=language-zh-Hans-t9-v1
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; no changes made."
+            exit 0
+          fi
+          gh release create "$tag" --draft --latest=false --repo "$GITHUB_REPOSITORY" --target b99dbe904eacf8caaba85f4232b7153fa6deec7c --title "简体中文九键资源 v1 / Chinese T9 Runtime v1" --notes "Original DeckFloat x86-64 Rime runtime and language data. Required asset: DeckFloat_Runtime.tar.gz (61,741,444 bytes). SHA-256: 5e95b6f45b86bf64b0938bce2c7fa521d1c3fd6f8c030b2b955a6f12059412d3. Attach only the verified original archive. Review third-party licenses and corresponding-source obligations before publication. Resource release, not a DeckFloat plugin update."
