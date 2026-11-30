@@ -42,6 +42,43 @@ try {
  assert.equal(await page.locator('.df-t9').count(),0);
  await page.evaluate(()=>{window.closeKeyboard();window.deferOpen=false;window.noIme=true;window.openKeyboard()});
  await page.waitForTimeout(250);assert.equal(await page.locator('.df-t9').count(),0);assert.equal(await page.locator('[data-df-owned-hidden]').count(),0);
+ // RC13: real DOM/touch simulation, not SteamOS hardware.
+ await page.evaluate(()=>{window.closeKeyboard();window.noIme=false;window.product({layout:'t9',opacity:55,autoAvoid:true,t9:{x:1,y:.8,width:320,height:280}});window.openKeyboard()});
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ const custom=page.locator('.df-t9');
+ const before=await custom.boundingBox();
+ const originalSettings=await page.evaluate(()=>window.getProductSettings().t9);
+ assert.equal(await custom.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(37, 42, 50, 0.55)');
+ assert.equal(await custom.evaluate(el=>getComputedStyle(el).opacity),'1');
+ await custom.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('.df-composing')?.textContent==='64');
+ await page.locator('#another').focus();
+ await custom.getByRole('button',{name:'你',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('#another').value==='你');
+ assert.equal(await page.locator('#target').inputValue(),'');
+ await page.evaluate(()=>{
+  const menu=document.createElement('section'); menu.id='QuickAccess-Menu';
+  menu.style.cssText='position:fixed;top:0;right:0;width:280px;height:100%;background:#344;z-index:5000';
+  const input=document.createElement('input');input.id='sideText';menu.append(input);document.body.append(menu);
+  window.owner.MenuStore.GetOpenSideMenu=()=>2;input.focus();window.event('focus');
+ });
+ await page.waitForFunction(()=>document.querySelector('.df-t9').getBoundingClientRect().right<=680);
+ const moved=await custom.boundingBox();assert.ok(moved.x<before.x);
+ assert.deepEqual(await page.evaluate(()=>window.getProductSettings().t9),originalSettings);
+ await custom.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await custom.getByRole('button',{name:'你',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('#sideText').value==='你');
+ await custom.getByRole('button',{name:'EN',exact:true}).tap();
+ await custom.getByRole('button',{name:'q',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('#sideText').value==='你q');
+ await page.evaluate(()=>{document.querySelector('#QuickAccess-Menu').remove();window.owner.MenuStore.GetOpenSideMenu=()=>0;document.querySelector('#target').focus();window.event('focus')});
+ await page.waitForFunction(x=>Math.abs(document.querySelector('.df-t9').getBoundingClientRect().left-x)<1,before.x);
+ assert.deepEqual(await custom.boundingBox(),before);
+ await page.evaluate(()=>{const left=document.createElement('section');left.id='MainMenu-Menu';left.style.cssText='position:fixed;top:0;left:0;width:280px;height:100%';document.body.append(left);window.owner.MenuStore.GetOpenSideMenu=()=>1;});
+ await page.waitForTimeout(250);assert.deepEqual(await custom.boundingBox(),before);
+ await page.evaluate(()=>{document.querySelector('#MainMenu-Menu').remove();window.owner.MenuStore.GetOpenSideMenu=()=>0;window.closeKeyboard();});
+ await custom.waitFor({state:'detached'});
+ console.log('PASS RC13 same-document composition, opacity, sidebar Chinese/English, collision and restoration');
  await page.evaluate(()=>window.probes.stop());assert.deepEqual(errors,[]);
  console.log('PASS RC4 pre-paint recognition, deferred start, user fallback, timeout, late reply, missing runtime');
 }finally{await browser.close()}

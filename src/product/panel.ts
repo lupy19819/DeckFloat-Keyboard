@@ -1,5 +1,6 @@
 import { bindGeometry, makeEdges } from "./geometry.ts";
-import { measureSidebars } from "../adapters/steam/sidebars.ts";
+import { measureSidebars, openMenu } from "../adapters/steam/sidebars.ts";
+import type { ClassLookup } from "../adapters/steam/presentation.ts";
 import { bindTarget } from "./target.ts";
 import { emptyContext, keypad } from "./t9.ts";
 import type { Ime } from "./t9.ts";
@@ -113,7 +114,7 @@ const styles = `
 export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, product: Product,
     status: (status: string) => void,
     trace: (event: "gamepad" | "keyAudit" | "rimeInit" | "rimeStop" | "productFallback" | "productSubmit" | "compositionReset",
-      result: number, metrics?: number[]) => void) {
+      result: number, metrics?: number[]) => void, lookup?:ClassLookup) {
   const doc = root.ownerDocument;
   const nav = root.closest('[id="virtual keyboard"]');
   const lifetime = new AbortController();
@@ -180,16 +181,16 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     Object.assign(shell.style, { left: box.left + "px", top: box.top + "px",
       width: box.width + "px", height: box.height + "px" });
   const parent = root.parentElement!;
-  const obstacles = product.settings.autoAvoid === false ? undefined : () => measureSidebars(host,owner,doc);
+  const obstacles = product.settings.autoAvoid === false ? undefined : () => measureSidebars(host,owner,doc,lookup);
   const alpha=Math.max(.2,Math.min(1,(product.settings.opacity??55)/100));
   shell.style.setProperty('--df-alpha',String(alpha));
-  shell.style.setProperty('--df-key-alpha',String(alpha));
+  shell.style.setProperty('--df-key-alpha',String(alpha===1?1:alpha*.65));
 
   function scheduleAudit(panel: HTMLElement, selector: string, kind: number) {
     if (stopped || auditFrame !== undefined) return;
     auditFrame = win.requestAnimationFrame(() => {
       auditFrame = undefined;
-      if (!panel.isConnected || owner.MenuStore?.GetOpenSideMenu?.() !== 0 || !doc.hasFocus()) return;
+      if (!panel.isConnected || openMenu(host,owner) !== 0 || !doc.hasFocus()) return;
       const { checked, missed, clipped } = auditKeyCenters(panel, selector);
       trace("keyAudit", kind, [checked, missed, clipped]);
       if (checked && (missed || clipped)) fallback("hit");
@@ -256,7 +257,8 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       recheck = () => {
         keyUI.stopRepeat();
         if (target.sensitive()) { pendingText=""; resetComposition(1); }
-        if (target.changed(activeTarget) || !target.read()) recipientEpoch++;
+        const next=target.read();
+        if (!next || (activeTarget && !target.matches(activeTarget))) recipientEpoch++;
         if (checkQueued) return;
         checkQueued = true;
         win.setTimeout(() => {

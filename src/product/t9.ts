@@ -197,7 +197,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
       control.setAttribute("aria-pressed", String(name === mode));
       control.textContent = name === "EN" ? (mode === "EN" ? "中文" : "中/英") : name === "符" ? (mode === "符" ? "返回" : "符号") : (mode === "123" ? "返回" : "123");
     }
-    if (!state.preedit || mode !== "中") expanded = false;
+    if (!state.preedit || mode !== "中" || awaiting) expanded = false;
     editor.textContent = notice || state.preedit || (mode === "中" ? "中文 · 九键" : mode === "EN" ? "English" : mode === "123" ? "数字" : "符号");
     editor.title = [state.preedit, notice].filter(Boolean).join(" · ");
     const chineseMode = mode === "中";
@@ -236,7 +236,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
       candidate.replaceChildren(); expandedArea.replaceChildren();
       const words = doc.createElement("div"); words.className = "df-words";
       const more = button(expanded ? "⌃" : "⌄", () => { if (busy || !state.candidates.length) return; expanded = !expanded; tools = false; render(); onKeysChanged(); });
-      more.setAttribute("aria-label", expanded ? "收起候选" : "展开候选"); more.disabled = !state.candidates.length;
+      more.setAttribute("aria-label", expanded ? "收起候选" : "展开候选"); more.disabled = awaiting || !state.candidates.length;
       if (awaiting) { words.append(button("确认待提交文字",()=>{if(!busy)choose(["","retry",true]);})); }
       else if (chineseMode && state.candidates.length) {
         state.candidates.forEach((label, index) => {
@@ -248,7 +248,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
         });
       } else { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = chineseMode ? (state.preedit ? "请选择拼音" : "输入拼音后选词") : "直接输入"; words.append(hint); }
       if (expanded) { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = "更多候选 · 第 " + (state.page + 1) + " 页"; words.append(hint); }
-      if (mode === "符") {
+      if (mode === "符" && !awaiting) {
         words.replaceChildren();
         const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = "符号 " + (symbolPage + 1) + "/" + symbolPages.length; words.append(hint);
         const next = button("下一组", () => { if (busy) return; symbolPage = (symbolPage + 1) % symbolPages.length; drawKeys(); render(); onKeysChanged(); });

@@ -237,7 +237,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       }
       if (product?.settings.enabled && !options.geometry && !options.unicode) {
         mounted = mountProduct(host, owner, root, product, value => update({ product: value }),
-          (event, result, metrics) => log.record(number, event, result, metrics));
+          (event, result, metrics) => log.record(number, event, result, metrics),lookup);
         cleanup.push(() => mounted?.release(keepWarm));
       } else if (product?.settings.enabled) {
         update({ product: "A/C 诊断期间使用原生会话" });
