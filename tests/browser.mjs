@@ -327,6 +327,17 @@ try {
       assert.equal(await custom.count(), 1);
       const keyGrid = custom.locator(".df-keys");
       const tap = name => keyGrid.getByRole("button", { name, exact: true }).tap();
+      // A slash is reachable from idle Chinese without a mode switch.
+      const oldValue=await target.inputValue();
+      await custom.getByRole("button",{name:"/",exact:true}).tap();
+      await page.waitForFunction(expected=>document.querySelector("#target").value===expected,oldValue+"/");
+      await custom.getByRole("button",{name:"粘贴",exact:true}).tap();
+      await page.waitForFunction(expected=>document.querySelector("#target").value===expected,oldValue+"/fixture clipboard");
+      assert.equal(await page.evaluate(()=>window.pasteCount),1);
+      await page.locator("#secret").focus();
+      await custom.getByRole("button",{name:"粘贴",exact:true}).tap();
+      assert.equal(await page.evaluate(()=>window.pasteCount),1);
+      await target.focus();
       const commandsBefore = await page.evaluate(() => window.imeCommands.length);
       for (const key of ["1 分词", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV", "9 WXYZ", "重输"]) {
         await tap(key);
@@ -334,7 +345,7 @@ try {
       assert.deepEqual(await page.evaluate(n => window.imeCommands.slice(n).map(([, command]) => command), commandsBefore),
         [..."123456789", "clear"]);
       for (const [mode, text] of [
-        ["123", "0123456789.-+，。"],
+        ["123", "0123456789.-+，。/\\"],
         ["符", "，。？！：；、@#（）《》—"],
         ["EN", "abcdefghijklmnopqrstuvwxyz"],
       ]) {
@@ -342,6 +353,14 @@ try {
         const value = await target.inputValue();
         for (const character of text) await tap(character);
         await page.waitForFunction(expected => document.querySelector("#target").value === expected, value + text);
+        if (mode === "符") {
+          for (const marks of ["/\\:;'\"!?@$%&*()#", "[]{}<>_-=+|~`^,."]) {
+            await custom.getByRole("button", {name:"下一组符号"}).tap();
+            const previous=await target.inputValue();
+            for (const char of marks) await tap(char);
+            await page.waitForFunction(expected=>document.querySelector("#target").value===expected,previous+marks);
+          }
+        }
       }
       await custom.getByRole("button", { name: "英文大写" }).tap();
       assert.equal(await custom.getByRole("button", { name: "英文大写" }).getAttribute("aria-pressed"), "true");

@@ -6,11 +6,13 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 try:
+    from update_credentials import CredentialSession
     from plugin_updates import check, prepare
     from decky_ime import RimeChild, runtime_paths
     from language_packs import CHINESE, resolve_pack
     from decky_runtime import install_platform, install_runtime, runtime_status
 except ModuleNotFoundError:
+    from py_modules.update_credentials import CredentialSession
     from py_modules.plugin_updates import check, prepare
     from py_modules.decky_ime import RimeChild, runtime_paths
     from py_modules.language_packs import CHINESE, resolve_pack
@@ -59,6 +61,20 @@ class Plugin:
     def __init__(self):
         self.ime = RimeChild()
         self.update_lock = asyncio.Lock()
+        self.credential_lock = asyncio.Lock()
+        self.credentials = CredentialSession()
+
+    async def credential_begin(self):
+        async with self.credential_lock:
+            return await asyncio.to_thread(self.credentials.begin)
+
+    async def credential_save(self, challenge, encrypted):
+        async with self.credential_lock:
+            return await asyncio.to_thread(self.credentials.save, challenge, encrypted)
+
+    async def credential_remove(self):
+        async with self.credential_lock:
+            return await asyncio.to_thread(self.credentials.clear)
 
     async def update_check(self):
         return await asyncio.to_thread(check)

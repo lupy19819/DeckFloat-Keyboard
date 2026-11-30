@@ -17,16 +17,17 @@ const chinese: Key[] = [
   ["7 PQRS", "7", true], ["8 TUV", "8", true], ["9 WXYZ", "9", true], ["↵", "enter", true],
 ];
 const literal = (chars: string): Key[] => Array.from(chars, char => [char, char, false]);
+const symbolPages = ["，。？！：；、@#（）《》—", "/\\:;'\"!?@$%&*()#", "[]{}<>_-=+|~`^,."];
 const layouts: Record<Mode, Key[]> = {
   中: chinese, EN: [...literal("qwertyuiopasdfghjklzxcvbnm"), ["⌫", "back", true], ["↵", "enter", true]],
-  "123": [...literal("1234567890.-+，。"), ["⌫", "back", true], ["↵", "enter", true]],
+  "123": [...literal("1234567890.-+，。/\\"), ["⌫", "back", true], ["↵", "enter", true]],
   符: [...literal("，。？！：；、@#（）《》—"), ["⌫", "back", true], ["↵", "enter", true]],
 };
 
 export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) => void, switchNative: () => void,
     signal: AbortSignal, onKeysChanged: () => void) {
   let mode: Mode = "中";
-  let uppercase = false;
+  let uppercase = false, symbolPage = 0;
   let cancelHold: (() => void) | undefined;
   let state = emptyContext;
   let busy = false;
@@ -87,11 +88,14 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
     if (mode === name || busy) return;
     if (state.preedit) { notice = "请先选词或重输"; render(); return; }
     notice = ""; mode = name; expanded = false; tools = false;
+    if (name === "符") symbolPage = 0;
     drawKeys(); render();
   }
   const menu = button("⋯", () => { tools = !tools; expanded = false; render(); onKeysChanged(); });
   menu.setAttribute("aria-label", "键盘工具");
-  bar.append(editor, menu);
+  const paste = button("粘贴", () => { if (!busy) choose(["粘贴", "paste", true]); });
+  paste.classList.add("df-paste");
+  bar.append(editor, paste, menu);
   for (const name of ["123", "EN", "符"] as Mode[]) {
     const control = button(name === "EN" ? "中/英" : name, () => changeMode(mode === name ? "中" : name));
     control.setAttribute("aria-label", name);
@@ -155,7 +159,8 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
 
   function drawKeys() {
     keys.dataset.language = mode;
-    const controls = layouts[mode].map(([label, value, action]) => {
+    const layout = mode === "符" ? [...literal(symbolPages[symbolPage]), ["⌫","back",true] as Key, ["↵","enter",true] as Key] : layouts[mode];
+    const controls = layout.map(([label, value, action]) => {
       const letter = mode === "EN" && uppercase && /^[a-z]$/.test(value);
       const key: Key = letter ? [label.toUpperCase(), value.toUpperCase(), action] : [label, value, action];
       const element = value === "back" ? backspace(key) : button(key[0], () => choose(key));
@@ -186,6 +191,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
   }
 
   function render() {
+    paste.disabled = busy;
     for (const [name, control] of modeButtons) {
       control.setAttribute("aria-pressed", String(name === mode));
       control.textContent = name === "EN" ? (mode === "EN" ? "中文" : "中/英") : name === "符" ? (mode === "符" ? "返回" : "符号") : (mode === "123" ? "返回" : "123");
@@ -219,11 +225,11 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
           choices.prepend(undo);
         }
         if (!choices.children.length) { const label = doc.createElement("span"); label.textContent = "已选拼音"; choices.append(label); }
-      } else for (const mark of ["，", "。", "？", "！"]) choices.append(button(mark, () => choose([mark, mark, false])));
+      } else for (const mark of ["/", "，", "。", "？", "！"]) choices.append(button(mark, () => choose([mark, mark, false])));
       choices.scrollTop = 0;
     }
     for (const control of choices.querySelectorAll("button")) control.disabled = busy && Boolean(state.preedit);
-    const cs = JSON.stringify([state.preedit, state.candidates, state.page, state.lastPage, expanded, tools, mode]);
+    const cs = JSON.stringify([state.preedit, state.candidates, state.page, state.lastPage, expanded, tools, mode, symbolPage]);
     if (cs !== lastCandidates) {
       lastCandidates = cs;
       candidate.replaceChildren(); expandedArea.replaceChildren();
@@ -240,7 +246,12 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
         });
       } else { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = chineseMode ? (state.preedit ? "请选择拼音" : "输入拼音后选词") : "直接输入"; words.append(hint); }
       if (expanded) { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = "更多候选 · 第 " + (state.page + 1) + " 页"; words.append(hint); }
-      candidate.append(words, more);
+      if (mode === "符") {
+        words.replaceChildren();
+        const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = "符号 " + (symbolPage + 1) + "/" + symbolPages.length; words.append(hint);
+        const next = button("下一组", () => { if (busy) return; symbolPage = (symbolPage + 1) % symbolPages.length; drawKeys(); render(); onKeysChanged(); });
+        next.setAttribute("aria-label", "下一组符号"); next.style.minWidth = "72px"; candidate.append(words, next);
+      } else candidate.append(words, more);
       if (expanded) {
         const paging = doc.createElement("div"); paging.className = "df-pages";
         const prev = button("上一页", () => { if (!busy) choose(["", "prev", true]); }); prev.disabled = state.page === 0;

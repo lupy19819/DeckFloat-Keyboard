@@ -108,3 +108,13 @@ test("backspace on locked spelling undoes the lock, never deletes committed text
   const r = await applyKey({...composing,canUndoSpell:true},"back",true,f.io);
   assert.equal(r?.context.preedit,"4 4"); assert.deepEqual(f.commands,["unspell"]); assert.deepEqual(f.commits,[]);
 });
+
+test("paste is explicit and never consumes a composition or calls the engine",async()=>{
+  const f=fixture(); let count=0; f.io.paste=()=>{count++;return true};
+  const r=await applyKey(composing,"paste",true,f.io); assert.match(r?.notice??"",/先选词/); assert.equal(count,0);
+  await applyKey(emptyContext,"paste",true,f.io); assert.equal(count,1); assert.deepEqual(f.commands,[]); assert.deepEqual(f.commits,[]);
+  f.invalidate(); await applyKey(emptyContext,"paste",true,f.io); assert.equal(count,1);
+});
+test("unavailable paste gives feedback without fallback text",async()=>{
+ const f=fixture(); assert.match((await applyKey(emptyContext,"paste",true,f.io))?.notice??"",/粘贴不可用/); assert.deepEqual(f.commands,[]);assert.deepEqual(f.commits,[]);
+});

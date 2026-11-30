@@ -23,7 +23,9 @@ export type SteamHost = Window & {
       RegisterForOnResumeFromSuspend?(callback: () => void): Registration;
       UI?: { RegisterForFocusChangeEvents?(callback: () => void): Registration; RegisterForOverlayGameWindowFocusChanged?(callback: () => void): Registration } };
     UI?: { RegisterDesiredSteamUIWindowsChanged?(callback: () => void): Registration };
+    Browser?: { Paste?(): void };
     Input?: {
+      ControllerKeyboardSetKeyState?(key: number, state: boolean): void;
       RegisterForUserKeyboardMessages?(callback: () => void): Registration;
       RegisterForGameKeyboardMessages?(callback: () => void): Registration;
       RegisterForUserDismissKeyboardMessages?(callback: () => void): Registration;

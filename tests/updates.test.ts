@@ -4,7 +4,7 @@ import { requestInstall, createUpdateFlow } from '../src/product/updates.ts';
 import type { PreparedUpdate, UpdateOffer } from '../src/product/updates.ts';
 import { currentVersion } from '../src/product/version.ts';
 
-const sha256 = 'a'.repeat(64), version = '0.1.8-m1-rc.7';
+const sha256 = 'a'.repeat(64), version = '0.1.9-m1-rc.8';
 const offer = { status: 'available', current: currentVersion, sha256, version };
 const result = { status: 'ready', path: '/tmp/' + sha256 + '.zip', sha256, version };
 function fixture() {

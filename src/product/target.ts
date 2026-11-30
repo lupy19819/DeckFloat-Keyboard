@@ -56,5 +56,28 @@ export function bindTarget(host: SteamHost, owner: Owner, root: HTMLElement) {
       return 4;
     }
   }
-  return { read, matches, sameRecipient: same, changed, commit };
+  function paste(previous: ReturnType<typeof read>) {
+    if (!matches(previous) || !previous) return false;
+    // Steam's browser paste targets the focused editable element. Game modal uses
+    // Steam Input's documented Ctrl+V sequence (EHIDKeyboardKey.LControl=103, V=25).
+    const client = (document.defaultView as SteamHost | null)?.SteamClient ?? host.SteamClient;
+    if (nonSecretTarget(previous.active)) {
+      try { if (typeof client?.Browser?.Paste !== "function") return false; client.Browser.Paste(); return true; }
+      catch { return false; }
+    }
+    const input = client?.Input;
+    if (typeof input?.ControllerKeyboardSetKeyState !== "function") return false;
+    let ctrl = false, v = false, ok = true;
+    try {
+      ctrl = true; input.ControllerKeyboardSetKeyState(103, true);
+      if (!matches(previous)) return false;
+      v = true; input.ControllerKeyboardSetKeyState(25, true);
+    } catch { ok = false; }
+    finally {
+      if (v) try { input.ControllerKeyboardSetKeyState(25, false); } catch { ok = false; }
+      if (ctrl) try { input.ControllerKeyboardSetKeyState(103, false); } catch { ok = false; }
+    }
+    return ok;
+  }
+  return { read, matches, sameRecipient: same, changed, commit, paste };
 }

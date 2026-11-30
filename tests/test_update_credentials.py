@@ -1,0 +1,41 @@
+import base64
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+from py_modules import update_credentials as c
+from py_modules import plugin_updates as u
+
+FAKE='github_pat_'+'a'*82
+
+class CredentialTests(unittest.TestCase):
+    def test_actual_encrypted_roundtrip_one_time_and_permissions(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ,{'DECKY_USER_HOME':directory}), patch.object(c,'credential_path',return_value=Path(directory)/'.config/deckfloat/github-token'), patch.object(c,'request',return_value=b'[]') as req:
+            session=c.CredentialSession()
+            challenge=session.begin()
+            self.assertEqual(challenge['status'],'ready')
+            with tempfile.NamedTemporaryFile() as pub:
+                pub.write(base64.b64decode(challenge['publicKey'])); pub.flush()
+                ciphertext=c.openssl(['pkeyutl','-encrypt','-pubin','-keyform','DER','-inkey',pub.name,'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256','-pkeyopt','rsa_mgf1_md:sha256'],FAKE.encode())
+            encrypted=base64.b64encode(ciphertext).decode()
+            self.assertNotIn(FAKE,encrypted)
+            self.assertEqual(session.save(challenge['id'],encrypted)['status'],'saved')
+            req.assert_called_once_with(c.API+'/releases?per_page=1',FAKE)
+            path=c.credential_path()
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode),0o600)
+            self.assertEqual(u.token(),FAKE)
+            self.assertEqual(session.save(challenge['id'],encrypted)['status'],'expired')
+            self.assertEqual(session.clear()['status'],'removed')
+            self.assertFalse(path.exists())
+
+    def test_reject_invalid_and_preserve_old_on_network_failure(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(c,'credential_path',return_value=Path(directory)/'github-token'), patch.object(c,'request',side_effect=OSError()):
+            path=c.credential_path(); path.write_text('old')
+            self.assertEqual(c.save_token('invalid')['status'],'format')
+            self.assertNotEqual(c.save_token(FAKE)['status'],'saved')
+            self.assertEqual(path.read_text(),'old')
+            session=c.CredentialSession()
+            self.assertEqual(session.save('bogus','bad')['status'],'expired')

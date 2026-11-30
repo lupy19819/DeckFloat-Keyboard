@@ -1,6 +1,8 @@
 import { callable, definePlugin, openFilePicker } from "@decky/api";
-import { ButtonItem, findModule, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
+import { ButtonItem, findModule, PanelSection, PanelSectionRow, ToggleField, TextField } from "@decky/ui";
 import { createUpdateFlow } from "./product/updates.ts";
+import { importCredential } from "./product/credentials.ts";
+import type { Challenge, CredentialResult } from "./product/credentials.ts";
 import { currentVersion } from "./product/version.ts";
 import type { UpdateOffer, PreparedUpdate } from "./product/updates.ts";
 import { defaults, loadSettings, saveSettings } from "./product/settings.ts";
@@ -37,6 +39,10 @@ export default definePlugin(() => {
   const updateCheck = callable<[], UpdateOffer>("update_check");
   const updatePrepare = callable<[string, string], PreparedUpdate>("update_prepare");
   const updateFlow = createUpdateFlow(host, updateCheck, updatePrepare);
+  const credentialBegin = callable<[], Challenge>("credential_begin");
+  const credentialSave = callable<[string,string], CredentialResult>("credential_save");
+  const credentialRemove = callable<[], CredentialResult>("credential_remove");
+  let credentialBusy = false;
   const stop = () => { updateFlow.stop(); controller.stop(); };
   host[instanceKey] = stop;
   const ime: Ime = {
@@ -82,6 +88,31 @@ export default definePlugin(() => {
     const [runtimeMessage, setRuntimeMessage] = useState("");
     const [runtimeBusy, setRuntimeBusy] = useState(false);
     const [showUpdateHelp, setShowUpdateHelp] = useState(false);
+    const [showCredential, setShowCredential] = useState(false);
+    const [credentialMessage, setCredentialMessage] = useState("");
+    const [savingCredential, setSavingCredential] = useState(false);
+    const tokenInput = () => host.document?.querySelector<HTMLInputElement>("#df-token-entry input[type=password]");
+    async function saveCredential() {
+      if (credentialBusy || updateBusy) return;
+      const field = tokenInput();
+      if (!field || !field.value.trim()) { setCredentialMessage("请先粘贴 GitHub 只读 Token"); return; }
+      const value = field.value;
+      field.value = "";
+      credentialBusy = true; setSavingCredential(true); setCredentialMessage("正在验证仓库读取权限…");
+      try {
+        const result = await importCredential(value, host.crypto, credentialBegin, credentialSave);
+        const labels: Record<string,string> = {saved:"授权已保存，可以检查更新", format:"令牌格式不正确，请使用 github_pat_ 开头的 Fine-grained Token", auth:"GitHub 拒绝访问，请核对仓库范围和 Contents 读取权限", network:"网络连接失败，原授权未修改", crypto:"此 Steam 界面不支持安全加密，请使用旧的本地配置方式", permissions:"本地授权目录权限不正确，原授权未修改", expired:"本次授权已超时，请重新粘贴"};
+        setCredentialMessage(labels[result.status] ?? "无法安全保存授权，原授权未修改");
+        if (result.status === "saved") { setShowCredential(false); await updateFlow.check(); }
+      } finally { credentialBusy=false; setSavingCredential(false); }
+    }
+    async function removeCredential() {
+      if (credentialBusy || updateBusy) return;
+      credentialBusy=true; setSavingCredential(true);
+      try { const r=await credentialRemove(); setCredentialMessage(r.status==="removed"?"已移除本地授权":"无法移除授权"); if(r.status==="removed") { updateFlow.dismiss(); setShowCredential(false); } }
+      catch { setCredentialMessage("无法移除授权"); }
+      finally { credentialBusy=false; setSavingCredential(false); }
+    }
     const update = useSyncExternalStore(updateFlow.subscribe, updateFlow.getSnapshot);
     const offer = update.offer;
     const updateBusy = ["checking", "preparing", "confirmation", "installing", "verify"].includes(update.phase);
@@ -170,21 +201,35 @@ export default definePlugin(() => {
         </PanelSectionRow>
       </PanelSection>
       <PanelSection title="软件更新">
-        <PanelSectionRow><ButtonItem disabled={updateBusy} onClick={updateFlow.check}>{update.phase === "checking" ? "正在检查…" : "检查更新"}</ButtonItem></PanelSectionRow>
+        <PanelSectionRow><ButtonItem disabled={updateBusy || savingCredential} onClick={updateFlow.check}>{update.phase === "checking" ? "正在检查…" : "检查更新"}</ButtonItem></PanelSectionRow>
         {update.message && <PanelSectionRow><div role="status" style={{fontSize: 14, lineHeight: 1.4}}>{update.message}</div></PanelSectionRow>}
         {offer?.version && ["available", "preparing", "confirmation", "installing", "verify", "pending"].includes(update.phase) && <>
           <PanelSectionRow><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:14,lineHeight:1.4}}>新版：{offer.version}{offer.preview ? "（测试版）" : ""}{offer.size ? " · " + Math.ceil(offer.size / 1024) + " KB" : ""}{"\n"}{offer.notes || "此版本未提供详细更新说明。"}</div></PanelSectionRow>
           {update.phase === "available" && <>
             <PanelSectionRow><div style={{fontSize:13}}>下载校验完成后，由 Decky 弹窗确认安装。安装过程中将重新加载插件。</div></PanelSectionRow>
-            <PanelSectionRow><ButtonItem onClick={updateFlow.install}>下载并安装</ButtonItem></PanelSectionRow>
+            <PanelSectionRow><ButtonItem disabled={savingCredential} onClick={updateFlow.install}>下载并安装</ButtonItem></PanelSectionRow>
             <PanelSectionRow><ButtonItem onClick={updateFlow.dismiss}>暂不更新</ButtonItem></PanelSectionRow>
           </>}
           {update.phase === "confirmation" && <PanelSectionRow><ButtonItem onClick={updateFlow.returnFromDialog}>已关闭确认窗口，返回更新</ButtonItem></PanelSectionRow>}
         </>}
         {update.phase === "verify" && <PanelSectionRow><ButtonItem onClick={updateFlow.recover}>安装窗口已关闭，重新检查</ButtonItem></PanelSectionRow>}
+        <PanelSectionRow><ToggleField label="配置 GitHub 只读授权" checked={showCredential} disabled={updateBusy || savingCredential} onChange={value=>{setShowCredential(value);setCredentialMessage("");}}/></PanelSectionRow>
+        {showCredential && <>
+          <PanelSectionRow><div style={{fontSize:13}}>在 GitHub 创建仅限 DeckFloat-Keyboard、Contents 只读的 Fine-grained Token。复制后在这里粘贴，不需要终端。公开仓库无需授权。</div></PanelSectionRow>
+          <PanelSectionRow><div id="df-token-entry" style={{width:"100%"}}>{typeof TextField === "function" ? <TextField bIsPassword={true} bShowCopyAction={false} placeholder="github_pat_…" disabled={savingCredential}/> : <input type="password" aria-label="GitHub 只读 Token" autoComplete="off" spellCheck={false} placeholder="github_pat_…" style={{width:"100%",boxSizing:"border-box"}} disabled={savingCredential}/>}</div></PanelSectionRow>
+          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={()=>{
+            const field=tokenInput(); const browser=host.SteamClient?.Browser;
+            if (!field || typeof browser?.Paste!=="function") {setCredentialMessage("请在密码框内使用原生键盘粘贴");return;}
+            field.focus();
+            if (host.document.activeElement===field) {try{browser.Paste();}catch{setCredentialMessage("请在密码框内使用原生键盘粘贴");}}
+          }}>粘贴 Token</ButtonItem></PanelSectionRow>
+          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={saveCredential}>验证并保存授权</ButtonItem></PanelSectionRow>
+          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={removeCredential}>移除本地授权</ButtonItem></PanelSectionRow>
+        </>}
+        {credentialMessage && <PanelSectionRow><div role="status">{credentialMessage}</div></PanelSectionRow>}
         <PanelSectionRow><ToggleField label="更新帮助与私有仓库授权" checked={showUpdateHelp} onChange={setShowUpdateHelp}/></PanelSectionRow>
         {(showUpdateHelp || update.phase === "auth") && <PanelSectionRow><div style={{fontSize:13,lineHeight:1.5,overflowWrap:"anywhere"}}>
-          私有测试仓库需要一次只读授权。请在 GitHub 创建仅限 DeckFloat-Keyboard 仓库的 Fine-grained token，Contents 权限设为 Read-only。在桌面模式 Konsole 按更新说明保存至 ~/.config/deckfloat/github-token（权限 600），再返回检查。公开仓库不需要令牌。不要在键盘界面或聊天中输入令牌。<br/>说明：github.com/lupy19819/DeckFloat-Keyboard/blob/develop/docs/updates.md<br/>若安装失败，请从 GitHub Releases 下载原版本 ZIP，通过 Decky 开发者菜单的本地 ZIP 安装恢复。
+          私有测试仓库需要一次只读授权。请在 GitHub 创建仅限 DeckFloat-Keyboard 仓库的 Fine-grained token，Contents 权限设为 Read-only。在上方「配置 GitHub 只读授权」粘贴并保存。若当前客户端不支持安全录入，再按文档使用本地配置方式。公开仓库不需要令牌。不要在键盘界面或聊天中输入令牌。<br/>说明：github.com/lupy19819/DeckFloat-Keyboard/blob/develop/docs/updates.md<br/>若安装失败，请从 GitHub Releases 下载原版本 ZIP，通过 Decky 开发者菜单的本地 ZIP 安装恢复。
         </div></PanelSectionRow>}
       </PanelSection>
       <PanelSection title="高级设置">

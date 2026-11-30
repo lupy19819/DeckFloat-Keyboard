@@ -4,6 +4,7 @@ export type EditIO = {
   current(): boolean;
   action(command: string): Promise<{ status: string; context?: Context }>;
   commit(text: string, editing?: boolean): boolean;
+  paste?(): boolean;
 };
 export type EditResult = { context: Context; notice: string };
 
@@ -39,6 +40,11 @@ export async function applyKey(context: Context, value: string, action: boolean,
   }
 
   const composing = Boolean(context.preedit);
+  if (value === "paste") {
+    if (composing) return finish(context, "请先选词或重输，再粘贴");
+    if (!io.current()) return;
+    return finish(context, io.paste?.() ? "" : "粘贴不可用，可切换原生键盘");
+  }
   // Explicit return confirms a composition first; never submits the chat on that same press.
   if (value === "enter") {
     if (!composing) return send("Enter", true) ? finish(context) : undefined;

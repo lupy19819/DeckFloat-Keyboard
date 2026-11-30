@@ -51,7 +51,10 @@
   };
   window.calls = [];
   window.SteamUIStore = { ActiveWindowInstance: owner, WindowStore: { SteamUIWindows: [owner] } };
-  window.SteamClient = { Input: {
+  window.pasteCount = 0;
+  window.hidKeys = [];
+  window.SteamClient = { Browser: { Paste() { window.pasteCount++; if (document.activeElement?.matches("input[type=text]")) document.activeElement.value += "fixture clipboard"; } }, Input: {
+    ControllerKeyboardSetKeyState(key, pressed) { window.hidKeys.push([key, pressed]); },
     RegisterForUserKeyboardMessages: fn => register("open", fn),
     RegisterForUserDismissKeyboardMessages: fn => register("close", fn),
   }, System: {

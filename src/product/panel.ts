@@ -66,6 +66,7 @@ const styles = `
 .df-starting button { padding:8px 14px; min-height:36px; }
 .df-bar { display:flex; align-items:center; gap:4px; height:28px; flex:none; min-width:0; }
 .df-bar button { width:36px; height:28px; font-size:18px; background:#353b45; }
+.df-bar .df-paste { width:44px; font-size:13px; flex:none; }
 .df-composing { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#a9c3d5; font-size:13px; padding-left:4px; }
 .df-candidates { display:flex; align-items:stretch; gap:3px; height:36px; flex:none; min-width:0; border-bottom:1px solid #505864; padding-bottom:3px; }
 .df-words { flex:1; min-width:0; display:flex; gap:4px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; touch-action:pan-x; align-items:stretch; }
@@ -89,7 +90,8 @@ const styles = `
 .df-keys .df-enter { background:#3c748a; font-size:19px; }
 .df-keys[data-language=EN] { grid-template-columns:repeat(20,minmax(0,1fr)); grid-template-rows:repeat(3,minmax(0,1fr)); column-gap:2px; }
 .df-keys[data-language=EN] button { font-size:14px; }
-.df-keys[data-language="123"], .df-keys[data-language="符"] { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.df-keys[data-language="123"] { grid-template-columns:repeat(7,minmax(0,1fr)); }
+.df-keys[data-language="符"] { grid-template-columns:repeat(6,minmax(0,1fr)); }
 .df-footer { display:grid; grid-template-columns:46px 52px minmax(0,1fr) 46px; gap:4px; height:38px; flex:none; }
 .df-footer button { font-size:13px; background:#343c47; }
 .df-footer .df-space { background:#46515e; }
@@ -261,7 +263,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       }
       const keyUI = keypad(doc, ([, value, action], held) => {
         const snapshot = target.read();
-        const plansSubmit = !action || value === "space" || value === "enter" || value.startsWith("select ");
+        const plansSubmit = !action || value === "space" || value === "enter" || value === "paste" || value.startsWith("select ");
         if (!token || pending >= 24 || stopped || !snapshot || (held && pending)) {
           if (plansSubmit && !stopped) trace("productSubmit", snapshot ? 5 : 2);
           if (!snapshot && target.changed(activeTarget)) resetComposition(1);
@@ -303,6 +305,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           const result = await applyKey(context, value, action, {
             current,
             action: async command => { const next = await runEngine(command); engineAdvanced = true; return next; },
+            paste: () => target.paste(snapshot),
             commit: (text, editing) => {
               if (held && !held()) return true;
               const code = target.commit(snapshot, text, editing);

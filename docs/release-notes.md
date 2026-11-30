@@ -1,12 +1,13 @@
 ## 中文
 
-- 设置面板按基础设置、语言与输入、软件更新、高级设置分组；始终显示当前版本。
-- 修复重复安装请求和取消确认后无法重试的问题；区分检查、下载、Decky 确认和安装状态。
-- 区分网络、授权、校验失败及新版安装包未就绪，增加私有仓库授权和手动恢复说明。
-- 九键输入、语言包格式和现有布局存储保持不变。本版仍为测试版，真实掌机覆盖安装待验收。
+- 中文九键空闲时可直接输入 /，数字页增加 / 和反斜杠，符号页支持三组中英文符号。
+- 键盘顶栏增加原生粘贴入口；游戏内使用 Steam 输入接口，实际游戏兼容性待验证。
+- 插件内可粘贴、验证和保存 GitHub 只读 Token，无需终端（需要客户端支持 WebCrypto 及系统 OpenSSL）。
+- 不增加局域网服务，不读取或保存剪贴板历史，不改变中文词库和布局存储。
 
 ## English
 
-- Grouped settings and always-visible installed version.
-- Guarded update state transitions, retry after closing the native dialog, clear errors and recovery guidance.
-- Existing keyboard, language-pack format and layout storage unchanged. Device installation remains to be verified.
+- Slash shortcut and expanded symbol layouts.
+- Native paste action; in-game compatibility remains to be verified.
+- In-plugin encrypted GitHub credential import; no plaintext RPC fallback.
+- No LAN service or clipboard history. Existing language pack and layout storage unchanged.
