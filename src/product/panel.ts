@@ -19,6 +19,7 @@ export type Product = {
   ime: Ime;
   save(frame: Frame): void;
   useNative(): void;
+  setEditing?(value:boolean): void;
 };
 
 const fallbackReasons = {
@@ -72,6 +73,7 @@ const styles = `
 .df-bar { display:flex; align-items:center; gap:4px; height:28px; flex:none; min-width:0; }
 .df-bar button { width:36px; height:28px; font-size:18px; background:rgba(53,59,69,var(--df-key-alpha,1)); }
 .df-bar .df-paste { width:44px; font-size:13px; flex:none; }
+.df-bar .df-hide { flex:none; width:34px; font-size:20px; }
 .df-composing { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#a9c3d5; font-size:13px; padding-left:4px; }
 .df-candidates { display:flex; align-items:stretch; gap:3px; height:36px; flex:none; min-width:0; border-bottom:1px solid #505864; padding-bottom:3px; }
 .df-words { flex:1; min-width:0; display:flex; gap:4px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; touch-action:pan-x; align-items:stretch; }
@@ -120,7 +122,7 @@ const styles = `
 export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, product: Product,
     status: (status: string) => void,
     trace: (event: "gamepad" | "keyAudit" | "rimeInit" | "rimeStop" | "productFallback" | "productSubmit" | "compositionReset" | "backdrop",
-      result: number, metrics?: number[]) => void, lookup?:ClassLookup, transferred?:CompositionSession) {
+      result: number, metrics?: number[]) => void, lookup?:ClassLookup, transferred?:CompositionSession, dismiss?:()=>boolean) {
   const doc = root.ownerDocument;
   const nav = root.closest('[id="virtual keyboard"]');
   const lifetime = new AbortController();
@@ -139,6 +141,8 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   const syncBackdrop=()=>overlay?.sync();
   let custom = false;
   let captureMode: (()=>void)|undefined;
+  let changeEditing: ((value:boolean)=>void)|undefined;
+  const setEditing=(value:boolean)=>{if(stopped||!changeEditing)return false;changeEditing(value);return true;};
   let appearanceSettings=product.settings;
   function appearance(settings:Settings) { appearanceSettings=settings; const alpha=appearanceAlpha(settings.opacity); shell.style.setProperty('--df-alpha',String(alpha.panel)); shell.style.setProperty('--df-key-alpha',String(alpha.keys)); }
   let recheck: (() => void) | undefined;
@@ -188,7 +192,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   // A notification alone is not proof that the text recipient changed.
   function invalidate() { recheck?.(); }
 
-  if (!nav) return { release, invalidate, handoff, appearance, syncBackdrop };
+  if (!nav) return { release, invalidate, handoff, appearance, syncBackdrop, setEditing };
   const pack = packForLayout(product.settings.layout, product.settings.packId);
   const native = pack.engine === "steam";
   style.textContent = styles;
@@ -247,7 +251,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           if (product.editing) setShellBox(box);
         }, report: product.save, fail: () => fallback("nativeSize"), signal,
         settled: () => scheduleAudit(root, "[data-key][data-key-row][data-key-col]", 1),
-      })) return { release, invalidate, handoff, appearance, syncBackdrop };
+      })) return { release, invalidate, handoff, appearance, syncBackdrop, setEditing };
       if (!product.editing) {
         const selector = "[data-key][data-key-row][data-key-col]";
         const auditNative = () => scheduleAudit(root, selector, 1);
@@ -261,7 +265,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       const target = bindTarget(host, owner, root);
       if (!owner.VirtualKeyboardManager?.HandleVirtualKeyDown) {
         fallback("bridge");
-        return { release, invalidate, handoff, appearance, syncBackdrop };
+        return { release, invalidate, handoff, appearance, syncBackdrop, setEditing };
       }
 
       let activeTarget: ReturnType<typeof target.read>;
@@ -359,7 +363,8 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
             shared.pending--;
             shared.notify?.();
           });
-      }, () => product.useNative(), signal, () => { if (custom) auditCustom(); },shared.mode);
+      }, () => product.useNative(), signal, () => { if (custom) auditCustom(); },shared.mode,
+        {dismiss:typeof owner.VirtualKeyboardManager?.SetVirtualKeyboardHidden==="function"?dismiss:undefined,editing:product.editing,setEditing:product.setEditing});
 
       captureMode=()=>{shared.mode=keyUI.modeState();};
       shared.notify=()=>{if(!stopped) keyUI.update(shared.clearComposition?emptyContext:shared.context,shared.pending>0,shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice,Boolean(shared.pendingText));};
@@ -428,23 +433,26 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       loading.append(message, nativeButton);
       if (doc.documentElement.clientWidth < 300 || doc.documentElement.clientHeight < 272) {
         fallback("viewport");
-        return { release, invalidate, handoff, appearance, syncBackdrop };
+        return { release, invalidate, handoff, appearance, syncBackdrop, setEditing };
       }
       shell.className = "df-t9";
       shell.setAttribute("aria-label", "DeckFloat 九键");
       // Layout editing replaces the bottom mode row, retaining the composing and candidate rows.
-      shell.append(keyUI.bar, keyUI.candidate, keyUI.body, product.editing ? edges : keyUI.footer);
+      // Attach both once; switching the edit tools does not rebuild the IME.
+      shell.append(keyUI.bar, keyUI.candidate, keyUI.body, keyUI.footer, edges);
+      changeEditing=value=>{keyUI.stopRepeat();edges.hidden=!value;keyUI.footer.hidden=value;keyUI.setEditing(value);};
+      changeEditing(product.editing);
       parent.append(shell);
       shieldControls();
       if (!bindGeometry({ panel: shell, controls: edges, frame: product.settings.t9,
         minimum: { width: 300, height: 272 }, obstacles, resize: setShellBox, report: product.save,
         fail: () => fallback("customSize"), signal, settled: () => { if (custom) auditCustom(); },
-      })) return { release, invalidate, handoff, appearance, syncBackdrop };
+      })) return { release, invalidate, handoff, appearance, syncBackdrop, setEditing };
 
       const rect = shell.getBoundingClientRect();
       if (!shell.contains(doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
         fallback("customHit");
-        return { release, invalidate, handoff, appearance, syncBackdrop };
+        return { release, invalidate, handoff, appearance, syncBackdrop, setEditing };
       }
       root.setAttribute("data-df-owned-hidden", "");
       shell.setAttribute("aria-busy", "true");
@@ -461,5 +469,5 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     throw new Error("product mount failed");
   }
 
-  return { release, invalidate, handoff, appearance, syncBackdrop };
+  return { release, invalidate, handoff, appearance, syncBackdrop, setEditing };
 }

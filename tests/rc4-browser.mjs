@@ -369,7 +369,44 @@ try {
  assert.equal(await expanded.isVisible(),false);
  await page.evaluate(()=>{window.spellFixture=false;});
  console.log('PASS RC21 expanded spelling rail, paging, selection, undo, collapse and commit');
- await page.evaluate(()=>{window.closeKeyboard({retain:true});window.probes.stop();});
+ // RC22: actual close request (not Enter) and in-place editing menu.
+ await page.evaluate(()=>{
+   window.hideCount=0;
+   window.owner.VirtualKeyboardManager.SetVirtualKeyboardHidden=()=>{window.hideCount++;window.closeKeyboard({retain:true});};
+   window.closeKeyboard();window.openKeyboard();
+ });
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ await page.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('.df-composing')?.textContent==='64');
+ const editsBefore=await page.evaluate(()=>({opens:window.openCount,commands:window.imeCommands.length}));
+ await page.getByRole('button',{name:'键盘工具',exact:true}).tap();
+ await page.getByRole('button',{name:'调整键盘位置与尺寸',exact:true}).tap();
+ assert.equal(await page.locator('.df-edges').isVisible(),true);
+ assert.equal(await page.locator('.df-footer').isVisible(),false);
+ assert.equal(await page.locator('.df-composing').textContent(),'64');
+ await page.getByRole('button',{name:'键盘工具',exact:true}).tap();
+ await page.getByRole('button',{name:'完成位置与尺寸调整',exact:true}).tap();
+ assert.equal(await page.locator('.df-edges').isVisible(),false);
+ assert.equal(await page.locator('.df-footer').isVisible(),true);
+ assert.equal(await page.locator('.df-composing').textContent(),'64');
+ assert.deepEqual(await page.evaluate(()=>({opens:window.openCount,commands:window.imeCommands.length})),editsBefore);
+ // Dismiss with unfinished spelling: no implicit commit or Enter.
+ const closeBefore=await page.evaluate(()=>({calls:window.calls.length,value:document.querySelector('#target').value}));
+ await page.getByRole('button',{name:'收起键盘',exact:true}).tap();
+ await page.locator('.df-t9').waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>window.hideCount),1);
+ assert.deepEqual(await page.evaluate(()=>({calls:window.calls.length,value:document.querySelector('#target').value})),closeBefore);
+ assert.equal(await page.locator('[data-df-closing-native]').count(),1);
+ await page.waitForTimeout(180);
+ assert.equal(await page.locator('.df-t9').count(),0);
+ await page.evaluate(()=>window.openKeyboard());
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ assert.equal(await page.locator('.df-composing').textContent(),'中文 · 九键');
+ await page.getByRole('button',{name:'收起键盘',exact:true}).tap();
+ await page.locator('.df-t9').waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>window.hideCount),2);
+ console.log('PASS RC22 direct native dismissal without Enter, fresh reopen, in-place geometry controls and composition preservation');
+ await page.evaluate(()=>{window.probes.stop();});
  console.log('PASS RC20 trusted click auto wake, native priority, dismissal, sensitive fields, disable and game route guard');
  assert.equal(await page.locator('[data-df-closing-native]').count(),0);
  assert.equal(await page.locator('#layer [role=grid]').evaluate(el=>getComputedStyle(el).visibility),'visible');

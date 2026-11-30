@@ -384,6 +384,16 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     update({ ...idleReport, session: `会话 ${number} · ${rectLabel()}` });
 
     let mounted: ReturnType<typeof mountProduct> | undefined;
+    let explicitDismiss=false;
+    function dismiss() {
+      if(session?.number!==number||getOwner()!==owner||owner.VirtualKeyboardManager!==manager||!isOpen(owner)||!root.isConnected||typeof manager?.SetVirtualKeyboardHidden!=="function")return false;
+      cancelAutoOpen();explicitDismiss=true;
+      try { manager.SetVirtualKeyboardHidden(); }
+      catch {explicitDismiss=false;return false;}
+      if(!isOpen(owner)&&session?.number===number)endSession(1);
+      dropRetained(true);
+      return true;
+    }
     let armedTarget: Element | null | undefined;
     let armedRoute: string | undefined;
     let armedApp: number | undefined;
@@ -413,7 +423,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       }
       if (product?.settings.enabled && !options.geometry && !options.unicode) {
         mounted = mountProduct(host, owner, root, product, value => update({ product: value }),
-          (event, result, metrics) => log.record(number, event, result, metrics),lookup,transferred);
+          (event, result, metrics) => log.record(number, event, result, metrics),lookup,transferred,dismiss);
         cleanup.push(() => mounted?.release(keepWarm,keepComposition));
       } else if (product?.settings.enabled) {
         update({ product: "A/C 诊断期间使用原生会话" });
@@ -440,7 +450,8 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
             // briefly only if the menu or owner actually changed.
             // Visibility can flip before the focus/menu signal. Retain a ready
             // engine briefly; explicit dismissal or expiry clears it.
-            if(product?.settings.layout==="t9") parkComposition(1,true);
+            if(explicitDismiss){endSession(1);dropRetained(true);}
+            else if(product?.settings.layout==="t9") parkComposition(1,true);
             else endSession(1);
           }
         }
@@ -549,7 +560,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     }
     return { root, owner, manager, appAtMount, lastMenu:()=>stableMenu,
       observeMenu:()=>{const next=openMenu(host,owner);if(next!==undefined&&bindTarget(host,owner,root).read()) stableMenu=next;},
-      appearance:(settings:Product['settings'])=>mounted?.appearance(settings),syncBackdrop:()=>mounted?.syncBackdrop(),disarm, number, stop: releaseAll };
+      appearance:(settings:Product['settings'])=>mounted?.appearance(settings),setEditing:(value:boolean)=>mounted?.setEditing(value)??false,syncBackdrop:()=>mounted?.syncBackdrop(),disarm, number, stop: releaseAll };
   }
 
   function purgeIdle() {
@@ -654,16 +665,19 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
         }
       }
       const previous=product;
-      const appearanceOnly=!!(session&&previous&&nextProduct&&previous.settings.enabled&&nextProduct.settings.enabled&&
+      const sameCore=!!(session&&previous&&nextProduct&&previous.settings.enabled&&nextProduct.settings.enabled&&
         previous.settings.layout===nextProduct.settings.layout&&previous.settings.packId===nextProduct.settings.packId&&
-        previous.settings.learning===nextProduct.settings.learning&&previous.editing===nextProduct.editing&&
+        previous.settings.learning===nextProduct.settings.learning&&
         JSON.stringify(previous.settings.native)===JSON.stringify(nextProduct.settings.native)&&JSON.stringify(previous.settings.t9)===JSON.stringify(nextProduct.settings.t9)&&
-        (['geometry','routing','unicode','presentation','logging'] as const).every(k=>Boolean(options[k])===Boolean(next[k]))&&
-        (previous.settings.opacity!==nextProduct.settings.opacity||previous.settings.autoAvoid!==nextProduct.settings.autoAvoid||previous.settings.autoOpen!==nextProduct.settings.autoOpen));
+        (['geometry','routing','unicode','presentation','logging'] as const).every(k=>Boolean(options[k])===Boolean(next[k])));
+      const appearanceChanged=previous?.settings.opacity!==nextProduct?.settings.opacity||previous?.settings.autoAvoid!==nextProduct?.settings.autoAvoid||previous?.settings.autoOpen!==nextProduct?.settings.autoOpen;
+      const editingChanged=previous?.editing!==nextProduct?.editing;
       cancelAutoOpen();
       options = next;
       product = nextProduct;
-      if(appearanceOnly&&session) { session.appearance(nextProduct!.settings); return; }
+      if(sameCore&&session&&(appearanceChanged||editingChanged)) {
+        if(!editingChanged||session.setEditing(nextProduct!.editing)) {session.appearance(nextProduct!.settings);return;}
+      }
       rejected = new WeakSet();
       sweepClosing(undefined,true);
       dropRetained();

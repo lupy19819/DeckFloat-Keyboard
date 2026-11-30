@@ -29,7 +29,8 @@ const layouts: Record<Mode, Key[]> = {
 };
 
 export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) => void, switchNative: () => void,
-    signal: AbortSignal, onKeysChanged: () => void, initial?:KeypadMode) {
+    signal: AbortSignal, onKeysChanged: () => void, initial?:KeypadMode,
+    controls?:{dismiss?:()=>boolean;editing:boolean;setEditing?:(value:boolean)=>void}) {
   let mode: Mode = initial?.mode??"中";
   let mainMode: MainMode = initial?.mainMode??(mode==="EN"?"EN":"中");
   let uppercase = initial?.uppercase??false, symbolPage = initial?.symbolPage??0;
@@ -40,6 +41,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
   let awaiting = false;
   let lastSpelling = "";
   let expanded = false, tools = false;
+  let editing=controls?.editing??false;
   let lastCandidates = "";
   const body = doc.createElement("div");
   body.className = "df-body";
@@ -102,7 +104,10 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
   menu.setAttribute("aria-label", "键盘工具");
   const paste = button("粘贴", () => { if (!busy) choose(["粘贴", "paste", true]); });
   paste.classList.add("df-paste");
-  bar.append(editor, paste, menu);
+  const hide=button("⌄",()=>{if(busy)return;stopRepeat();if(!controls?.dismiss?.()){notice="无法关闭，请使用系统快捷键";render();}});
+  hide.setAttribute("aria-label","收起键盘");hide.title="收起键盘（不发送回车）";hide.className="df-hide";
+  hide.hidden=!controls?.dismiss;
+  bar.append(editor, paste, menu, hide);
   for (const name of ["123", "EN", "符"] as Mode[]) {
     const control = button(name === "EN" ? "中/英" : name, () => changeMode(mode === name ? (name === "EN" ? "中" : mainMode) : name));
     control.setAttribute("aria-label", name);
@@ -111,7 +116,12 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
   const space = button("空格", () => choose(["空格", mode === "中" ? "space" : " ", mode === "中"]));
   space.className = "df-space";
   footer.append(modeButtons.get("123")!, modeButtons.get("EN")!, space, modeButtons.get("符")!);
-  toolArea.append(button("原生键盘", () => { if (state.preedit) { notice = "请先选词或重输"; render(); return; } stopRepeat(); switchNative(); }),
+  const adjust=button(editing?"完成位置与尺寸调整":"调整键盘位置与尺寸",()=>{
+    if(busy||!controls?.setEditing)return;
+    stopRepeat();controls.setEditing(!editing);
+  });
+  adjust.hidden=!controls?.setEditing;
+  toolArea.append(adjust,button("原生键盘", () => { if (state.preedit) { notice = "请先选词或重输"; render(); return; } stopRepeat(); switchNative(); }),
     button("返回键盘", () => { tools = false; render(); onKeysChanged(); }));
   choices.setAttribute("aria-label", "拼音与标点");
   body.append(choices, keys, expandedArea, toolArea);
@@ -199,6 +209,10 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
 
   function render() {
     paste.disabled = busy;
+    hide.disabled = busy;
+    adjust.disabled = busy;
+    adjust.textContent=editing?"完成位置与尺寸调整":"调整键盘位置与尺寸";
+    adjust.setAttribute("aria-pressed",String(editing));
     for (const [name, control] of modeButtons) {
       control.setAttribute("aria-pressed", String(name === mode));
       const returnLabel = mainMode === "EN" ? "ABC" : "中文";
@@ -282,7 +296,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
 
   drawKeys();
   render();
-  return { bar, candidate, body, footer, stopRepeat, modeState:()=>({mode,mainMode,uppercase,symbolPage}), update(context: Context, pending: boolean, feedback = "", waiting = false) {
+  return { bar, candidate, body, footer, stopRepeat, setEditing(value:boolean) { editing=value;tools=false;render();onKeysChanged(); }, modeState:()=>({mode,mainMode,uppercase,symbolPage}), update(context: Context, pending: boolean, feedback = "", waiting = false) {
     state = context; busy = pending; notice = feedback; awaiting=waiting; render();
   } };
 }

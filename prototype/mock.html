@@ -90,6 +90,7 @@
         saveSettings(localStorage, config);
       },
       useNative() { window.product({layout: "native"}, editing); },
+      setEditing(value) {window.product({},value);},
       ime: {
         open: async (_learning, owner) => {
           window.openCount++;

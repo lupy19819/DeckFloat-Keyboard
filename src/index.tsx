@@ -62,6 +62,10 @@ export default definePlugin(() => {
   };
   let settings = loadSettings(storage);
   let editing = false;
+  const editingListeners=new Set<()=>void>();
+  function setEditing(value:boolean){if(editing===value)return;editing=value;refresh();for(const fn of editingListeners)fn();}
+  const subscribeEditing=(fn:()=>void)=>{editingListeners.add(fn);return()=>{editingListeners.delete(fn);};};
+  const getEditing=()=>editing;
   let credentialEntryActive = false;
   let options: Record<Probe, boolean> = { geometry: false, routing: false, unicode: false, presentation: false, logging: false };
 
@@ -73,6 +77,7 @@ export default definePlugin(() => {
         saveSettings(storage, settings);
       },
       useNative() { updateSettings({ layout: "native" }); },
+      setEditing,
     });
   }
   function updateSettings(patch: Partial<Settings>) {
@@ -88,6 +93,7 @@ export default definePlugin(() => {
   function Content() {
     const [enabled, setEnabled] = useState(options);
     const [, rerenderSettings] = useState(0);
+    const editingMode=useSyncExternalStore(subscribeEditing,getEditing);
     const change = (patch: Partial<Settings>) => {
       updateSettings(patch);
       rerenderSettings(value => value + 1);
@@ -318,11 +324,7 @@ export default definePlugin(() => {
             onChange={value => change({ layout: value ? "t9" : "native" })} />
         </PanelSectionRow>
         <PanelSectionRow>
-          <ToggleField label="调整键盘位置与尺寸" checked={editing} disabled={!settings.enabled} onChange={value => {
-            editing = value;
-            refresh();
-            rerenderSettings(count => count + 1);
-          }} />
+          <ToggleField label="调整键盘位置与尺寸" checked={editingMode} disabled={!settings.enabled} onChange={setEditing} />
         </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={() => change({ native: { ...defaults.native }, t9: { ...defaults.t9 } })}>恢复默认布局</ButtonItem>
