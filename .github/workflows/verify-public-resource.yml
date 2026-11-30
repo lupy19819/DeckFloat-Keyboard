@@ -1,0 +1,94 @@
+name: Verify public language resource
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-public-resource.yml', 'docs/resource-v1-sources.md']
+permissions:
+  contents: read
+jobs:
+  prepare-draft-notes:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Record source information on the existing draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/releases/462975428"
+          if [[ "$(gh api "$endpoint" --jq '.draft')" != true ]]; then
+            echo "Resource already published; leave its notes unchanged."
+            exit 0
+          fi
+          gh api --method PATCH "$endpoint" -f body="Original DeckFloat x86-64 Rime runtime and language resources. Upload DeckFloat_Runtime.tar.gz (61,741,444 bytes), SHA-256 5e95b6f45b86bf64b0938bce2c7fa521d1c3fd6f8c030b2b955a6f12059412d3. Third-party notices, exact Debian source package versions and source locations: https://github.com/$GITHUB_REPOSITORY/blob/main/docs/resource-v1-sources.md . Source availability and redistribution obligations must be reviewed before publishing. This release is a language resource, not a plugin update." >/dev/null
+  online-smoke:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.release.tag_name == 'language-zh-Hans-t9-v1')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b99dbe904eacf8caaba85f4232b7153fa6deec7c
+          path: product
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 711d5f8e9732007f562da54fb5b21d50a67e1f65
+          path: previous
+          persist-credentials: false
+      - name: Verify RC11 real public update lookup and download
+        working-directory: previous
+        run: |
+          python3 - <<'PY'
+          import os, tempfile
+          from py_modules import plugin_updates as u
+          with tempfile.TemporaryDirectory() as temp:
+              os.environ['DECKY_PLUGIN_RUNTIME_DIR'] = temp
+              os.environ['DECKY_USER_HOME'] = temp
+              assert u.token() == ''
+              offer = u.check()
+              assert offer['status'] == 'available', offer
+              result = u.prepare(offer['version'], offer['sha256'])
+              assert result['status'] == 'ready', result
+              print('PASS public RC11 update lookup, download, digest and archive validation:', offer['version'])
+          PY
+      - name: Verify published Chinese resource using real client code
+        working-directory: product
+        run: |
+          python3 - <<'PY'
+          import os, tempfile, subprocess, sys, hashlib
+          from pathlib import Path
+          from py_modules import resource_manager as r
+          with tempfile.TemporaryDirectory() as root:
+              base = Path(root)
+              archive = base / 'resource.tar.gz'
+              runtime = base / 't9-runtime'
+              learning = base / 't9-learning-rc2'
+              learning.mkdir()
+              (learning / 'preserve-test').write_text('keep')
+              offer = r.latest()
+              assert offer['status'] == 'available', offer
+              assert offer['version'] == 1, offer
+              progress = []
+              assert r.download(offer, archive, lambda a,b: progress.append((a,b))) == 'ready'
+              assert progress[-1] == (offer['size'],offer['size'])
+              assert hashlib.sha256(archive.read_bytes()).hexdigest() == r.ARCHIVE_SHA256
+              assert r.install_archive(archive,runtime,offer) == 'installed'
+              assert r.local(runtime)['version'] == 1
+              env = {**os.environ, 'LD_LIBRARY_PATH':str(runtime/'lib'), 'DECKFLOAT_RIME_LUA_LIBRARY':str(runtime/'lib/librime-lua.so'), 'DECKFLOAT_RIME_QUIET':'1'}
+              user = base/'protocol-user'; user.mkdir()
+              subprocess.run([sys.executable, 'tests/rime-protocol.py', str(runtime/'rime-t9'), str(runtime/'shared'), str(user)], env=env, check=True, timeout=300)
+              assert r.install_archive(archive,runtime,{**offer,'sha256':'0'*64}) == 'checksum'
+              assert r.local(runtime)['version'] == 1
+              assert r.remove(runtime) == 'removed'
+              assert (learning/'preserve-test').read_text() == 'keep'
+              print('PASS real resource download, hash, install, Rime protocol, failed replacement protection, uninstall and learning preservation')
+          PY
