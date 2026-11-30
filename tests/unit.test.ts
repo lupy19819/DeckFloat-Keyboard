@@ -86,3 +86,23 @@ test("sidebars displace only on collision, preserve preferred frame, and return 
  const wide={left:0,top:220,width:800,height:280};
  assert.equal(avoidSidebars(wide,v,[left],min).width,652);
 });
+
+test("RC19 opacity defaults, old default migration, custom preservation and alpha mapping",async()=>{
+ const {defaults,loadSettings,saveSettings,appearanceAlpha}=await import("../src/product/settings.ts");
+ let saved="";
+ const storage={getItem:()=>saved,setItem:(_key:string,value:string)=>{saved=value;}};
+ assert.equal(loadSettings(storage).opacity,70);
+ assert.deepEqual(appearanceAlpha(undefined),{panel:.7,keys:.8});
+ assert.deepEqual(appearanceAlpha(70),{panel:.7,keys:.8});
+ assert.deepEqual(appearanceAlpha(100),{panel:1,keys:1});
+ for(const x of [20,35,55,70,85,100]){
+  const a=appearanceAlpha(x);assert.ok(a.keys>=a.panel&&a.keys<=1);
+ }
+ saved=JSON.stringify({...defaults,version:1,opacity:55,t9:{...defaults.t9,x:.33}});
+ const migrated=loadSettings(storage);
+ assert.equal(migrated.opacity,70);assert.equal(migrated.t9.x,.33);
+ saved=JSON.stringify({...defaults,version:1,opacity:85});
+ assert.equal(loadSettings(storage).opacity,85);
+ saveSettings(storage,{...migrated,opacity:55});
+ assert.equal(loadSettings(storage).opacity,55);
+});

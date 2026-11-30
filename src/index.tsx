@@ -6,7 +6,7 @@ import { observeCredentialField, pasteCredentialField, validCredential } from ".
 import type { Challenge, CredentialResult } from "./product/credentials.ts";
 import { currentVersion } from "./product/version.ts";
 import type { UpdateOffer, PreparedUpdate } from "./product/updates.ts";
-import { defaults, loadSettings, saveSettings } from "./product/settings.ts";
+import { defaults, defaultOpacity, loadSettings, saveSettings } from "./product/settings.ts";
 import type { Frame, Settings } from "./product/settings.ts";
 import { chinesePack, packForLayout } from "./product/languages.ts";
 import type { Ime } from "./product/t9.ts";
@@ -329,7 +329,7 @@ export default definePlugin(() => {
         </PanelSectionRow>
       </PanelSection>
       <PanelSection title="悬浮外观">
-        <PanelSectionRow><SliderField label="九键背景不透明度" value={settings.opacity??55} min={20} max={100} step={5} showValue valueSuffix="%" onChange={value=>change({opacity:value})}/></PanelSectionRow>
+        <PanelSectionRow><SliderField label="九键背景不透明度" value={settings.opacity??defaultOpacity} min={20} max={100} step={5} showValue valueSuffix="%" onChange={value=>change({opacity:value})}/></PanelSectionRow>
         <PanelSectionRow><ToggleField label="自动避让左右侧栏" checked={settings.autoAvoid!==false} onChange={value=>change({autoAvoid:value})}/></PanelSectionRow>
       </PanelSection>
       <PanelSection title="语言与输入">

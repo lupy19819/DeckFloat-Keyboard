@@ -9,6 +9,7 @@ import { auditKeyCenters, watchGamepad } from "./interaction.ts";
 import { packForLayout } from "./languages.ts";
 import { applyKey } from "./edit.ts";
 import { CompositionSession } from "./composition.ts";
+import { appearanceAlpha } from "./settings.ts";
 import type { Frame, Settings } from "./settings.ts";
 import type { Owner, SteamHost } from "../adapters/steam/contract.ts";
 
@@ -138,7 +139,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   let custom = false;
   let captureMode: (()=>void)|undefined;
   let appearanceSettings=product.settings;
-  function appearance(settings:Settings) { appearanceSettings=settings; const alpha=Math.max(.2,Math.min(1,(settings.opacity??55)/100)); shell.style.setProperty('--df-alpha',String(alpha)); shell.style.setProperty('--df-key-alpha',String(alpha===1?1:alpha*.65)); }
+  function appearance(settings:Settings) { appearanceSettings=settings; const alpha=appearanceAlpha(settings.opacity); shell.style.setProperty('--df-alpha',String(alpha.panel)); shell.style.setProperty('--df-key-alpha',String(alpha.keys)); }
   let recheck: (() => void) | undefined;
 
   function observeStop(work: ReturnType<Ime["close"]>) {

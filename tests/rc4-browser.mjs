@@ -16,6 +16,8 @@ try {
  await page.addScriptTag({content:output});await page.addScriptTag({content:script});
  await page.evaluate(()=>{window.deferOpen=true;window.product({layout:'t9'});window.openKeyboard()});
  await page.locator('.df-starting').waitFor();
+ assert.equal(await page.locator('.df-t9').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(37, 42, 50, 0.7)');
+ assert.equal(await page.locator('.df-t9').evaluate(el=>el.style.getPropertyValue('--df-key-alpha')),'0.8');
  assert.equal(await page.locator('[data-df-owned-hidden]').count(),1);
  assert.equal(await page.locator('[data-df-owned-hidden]').evaluate(el=>getComputedStyle(el).visibility),'hidden');
  // Native is hidden at first animation frame of a new recognized keyboard, even with RPC pending.
@@ -57,7 +59,13 @@ try {
  assert.equal(await custom.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(37, 42, 50, 0.35)');
  assert.equal(await custom.locator('.df-composing').textContent(),'64');
  assert.equal(await page.evaluate(()=>window.openCount),appearanceOpens);
- await page.evaluate(()=>window.product({opacity:55}));
+ await page.evaluate(()=>window.product({opacity:70}));
+ assert.equal(await custom.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(37, 42, 50, 0.7)');
+ assert.equal(await custom.getByRole('button',{name:'6 MNO',exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(70, 79, 92, 0.8)');
+ assert.equal(await custom.evaluate(el=>getComputedStyle(el).opacity),'1');
+ assert.equal(await custom.locator('.df-composing').textContent(),'64');
+ assert.equal(await page.evaluate(()=>window.openCount),appearanceOpens);
+ console.log('PASS RC19 default panel 70%, key background 80%, no composition reset');
  await page.locator('#another').focus();
  await custom.getByRole('button',{name:'你',exact:true}).tap();
  await page.waitForFunction(()=>document.querySelector('#another').value==='你');

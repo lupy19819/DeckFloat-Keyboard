@@ -14,8 +14,17 @@ export type Settings = {
 };
 
 const key = "deckfloat.m1.settings.v1";
+export const defaultOpacity = 70;
+const appearanceVersion = 2;
+export function appearanceAlpha(value: number | undefined) {
+  const panel = typeof value === "number" && Number.isFinite(value) ? clamp(value,20,100)/100 : defaultOpacity/100;
+  // Keep key backgrounds more opaque than the surrounding panel. One slider,
+  // 70% panel => 80% key; 100% panel => 100% key. Text remains opaque.
+  const keys = Math.round((panel+(1-panel)/3)*10000)/10000;
+  return {panel,keys};
+}
 export const defaults: Settings = {
-  enabled: false, layout: "native", learning: false, opacity: 55, autoAvoid: true,
+  enabled: false, layout: "native", learning: false, opacity: defaultOpacity, autoAvoid: true,
   native: { x: 0.94, y: 0.85, width: 880, height: 315 },
   t9: { x: 0.94, y: 0.80, width: 320, height: 280 },
 };
@@ -37,7 +46,9 @@ export function loadSettings(storage: Pick<Storage, "getItem">): Settings {
       const pack = packForLayout(layout, raw.packId);
       return {
         enabled: raw.enabled === true, layout, learning: raw.learning === true,
-        opacity: typeof raw.opacity === 'number' && Number.isFinite(raw.opacity) ? clamp(raw.opacity,20,100) : defaults.opacity,
+        // Older versions persisted the default 55 without tracking whether it
+        // was manually chosen. Migrate that value once; retain other custom values.
+        opacity: raw.appearanceVersion !== appearanceVersion && raw.opacity === 55 ? defaultOpacity : (typeof raw.opacity === "number" && Number.isFinite(raw.opacity) ? clamp(raw.opacity,20,100) : defaultOpacity),
         autoAvoid: raw.autoAvoid !== false,
         ...(raw.packId === pack.id ? { packId: pack.id } : {}),
         native: readFrame(raw.native, defaults.native), t9: readFrame(raw.t9, defaults.t9),
@@ -48,7 +59,7 @@ export function loadSettings(storage: Pick<Storage, "getItem">): Settings {
 }
 
 export function saveSettings(storage: Pick<Storage, "setItem">, settings: Settings) {
-  try { storage.setItem(key, JSON.stringify({ ...settings, version: 1 })); } catch { /* Session-only in this window. */ }
+  try { storage.setItem(key, JSON.stringify({ ...settings, version: 1, appearanceVersion })); } catch { /* Session-only in this window. */ }
 }
 
 export function viewportFrame(frame: Frame, viewport: { width: number; height: number },
