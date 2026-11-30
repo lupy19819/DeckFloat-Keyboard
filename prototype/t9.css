@@ -1,0 +1,46 @@
+:root {
+  color-scheme: dark;
+  font-family: "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  background: #151c24;
+  color: #eef3f6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main {
+  max-width: 46rem;
+  padding: clamp(16px, 5vw, 72px);
+}
+h1 { font-size: clamp(26px, 4vw, 54px); letter-spacing: -.055em; margin: 0 0 1.4rem; }
+label { display: block; margin-bottom: 8px; color: #bdcbd4; }
+textarea {
+  width: 100%; padding: 16px; border-radius: 12px; border: 1px solid #495a66;
+  background: #1d2a34; resize: vertical; font: inherit;
+}
+textarea:focus { outline: 2px solid #9ce4d4; outline-offset: 3px; }
+#keyboard {
+  position: fixed; display: grid; grid-template-rows: 44px 26px 44px 1fr 44px;
+  padding: 10px; gap: 6px; border-radius: 18px; background: #22313d; border: 1px solid #566778;
+  box-shadow: 0 16px 50px #05090db5; user-select: none;
+}
+header, footer { display: flex; gap: 6px; }
+header button:first-child, footer button { flex: 1; }
+button {
+  font: inherit; color: inherit; background: #344654; border: 0; border-radius: 9px;
+  touch-action: manipulation; cursor: pointer; min-width: 44px; min-height: 44px;
+}
+button:active { background: #81ceb9; color: #12201d; }
+button:focus-visible { outline: 2px solid #d3faee; outline-offset: -3px; }
+button:disabled { opacity: .45; cursor: default; }
+#move, #width, #height { touch-action: none; }
+#move { cursor: move; color: #bfe9de; }
+#width { cursor: ew-resize; }
+#height { cursor: ns-resize; }
+#preedit { padding: 1px 5px; color: #c0e8df; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.strip { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; gap: 6px; }
+#candidates { display: flex; overflow-x: auto; gap: 6px; }
+#candidates button { flex: 0 0 auto; padding-inline: 10px; color: #c6f8eb; }
+.keys { display: grid; grid-template-columns: repeat(4,minmax(44px,1fr)); grid-template-rows: repeat(4,minmax(44px,1fr)); gap: 6px; }
+.keys button { font-weight: 650; font-size: 20px; }
+.keys small { color: #c0cdd5; font-size: 10px; display: block; letter-spacing: .04em; }
+.keys .space { grid-column: span 2; background: #476158; }
+#status { position: absolute; bottom: 100%; right: 0; margin: 8px; color: #ffd6a3; font-size: .82rem; }

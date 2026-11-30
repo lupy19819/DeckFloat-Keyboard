@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>DeckFloat M0 DOM Fixture</title>
+<style>
+  body { margin: 0; background: #1e2831; color: white; font: 18px sans-serif; }
+  input { position: relative; margin: 1rem; width: 280px; }
+  #outside { position: absolute; top: 24%; left: 5%; width: 120px; height: 60px; }
+  #layer { position: fixed; inset: 0; pointer-events: none; }
+  #layer [role=grid] { position: absolute; pointer-events: auto; left: 0; bottom: 0; width: 100%; height: 40vh; background: #304b60; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 30px; box-sizing: border-box; }
+  #layer.flow { display: flex; flex-direction: column; }
+  #layer .stage { flex: 1; }
+  #layer .native-positioner { position: relative; height: 260px; width: 100%; }
+  #layer .native-positioner [role=grid] { height: 260px; }
+  #layer .native-glass { position: absolute; inset: 0; background: #141a1f; }
+  #layer [role=grid] button { border: 0; border-radius: 4px; margin: 3px; }
+</style>
+<input id="target" type="text" aria-label="测试输入框"><input id="another" type="text" aria-label="另一个测试输入框"><input id="secret" type="password" aria-label="密码">
+<button id="outside">游戏区域替身</button>
+<div id="layer"></div>
+<script type="module">
+  import { loadSettings, saveSettings, defaults } from "/src/product/settings.js";
+  import { createProbes } from "/src/adapters/steam/probes.js";
+  const layer = document.querySelector("#layer");
+  const signals = new Map();
+  const register = (name, fn) => {
+    let callbacks = signals.get(name);
+    if (!callbacks) signals.set(name, callbacks = new Set());
+    callbacks.add(fn);
+    return { unregister: () => callbacks.delete(fn), Unregister: () => callbacks.delete(fn), Unsubscribe: () => callbacks.delete(fn) };
+  };
+  const event = (name, data) => signals.get(name)?.forEach(fn => fn(data));
+  const target = document.querySelector("#target");
+  const owner = {
+    BrowserWindow: window, MainRunningAppID: 7,
+    History: { location: { pathname: "/keyboard" }, listen(fn) { return register("route", fn).unregister; } },
+    MenuStore: { GetOpenSideMenu: () => 0 },
+    VirtualKeyboardManager: {
+      IsVirtualKeyboardModal: { Value: true },
+      IsShowingVirtualKeyboard: { Value: false, Subscribe: fn => register("visible", fn) },
+      OnActiveElementChanged: { Register: fn => register("target", fn) },
+      HandleVirtualKeyDown(value, shift) {
+        if (window.throwSubmit) throw new Error("private target error");
+        window.calls.push([value, shift]);
+        if (document.activeElement.matches("input")) {
+          if (value === "Backspace") document.activeElement.value = document.activeElement.value.slice(0, -1);
+          else document.activeElement.value += value;
+        }
+      },
+    },
+  };
+  window.calls = [];
+  window.SteamUIStore = { ActiveWindowInstance: owner, WindowStore: { SteamUIWindows: [owner] } };
+  window.SteamClient = { Input: {
+    RegisterForUserKeyboardMessages: fn => register("open", fn),
+    RegisterForUserDismissKeyboardMessages: fn => register("close", fn),
+  }, System: {
+    GetSystemInfo: async () => ({ nSteamVersion: 1794536281, other: "private-device-description" }),
+    RegisterForOnSuspendRequest: fn => register("suspend", fn),
+    RegisterForOnResumeFromSuspend: fn => register("resume", fn),
+    UI: { RegisterForFocusChangeEvents: fn => register("focus", fn) },
+  } };
+  const testClasses = { Positioner: "native-positioner", BackgroundGlass: "native-glass",
+    Blur: "native-blur", VirtualKeyboardContainer: "native-container",
+    ModalVirtualKeyboardContainer: "native-modal" };
+  window.probes = createProbes(window, () => testClasses);
+  window.switchWindow = () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    window.SteamUIStore.ActiveWindowInstance = { BrowserWindow: frame.contentWindow };
+    event("focus");
+    return frame;
+  };
+  window.imeCommands = [];
+  window.closedTokens = [];
+  window.cancelledStarts = [];
+  window.product = (patch = {}, editing = false) => {
+    const config = { ...loadSettings(localStorage), enabled: true, ...patch };
+    saveSettings(localStorage, config);
+    window.probes.configure({ logging: !!window.productLogging }, {
+      settings: config, editing,
+      save(frame) {
+        config[config.layout] = frame;
+        saveSettings(localStorage, config);
+      },
+      useNative() { window.product({layout: "native"}, editing); },
+      ime: {
+        open: async (_learning, owner) => {
+          if (window.deferOpen) await new Promise(resolve => { window.ongoingStart = { owner, resolve }; });
+          return window.noIme ? {status: "missing"} : {status: "ready", token: "fixture"};
+        },
+        cancel: async owner => { window.cancelledStarts.push(owner); return {status: "cancelled"}; },
+        close: async token => { window.closedTokens.push(token); return {status: "closed", stopped: true}; },
+        action: async (token, command) => {
+          window.imeCommands.push([token, command]);
+          const context = {ok: true, preedit: "", commit: "", candidates: [], page: 0, lastPage: true};
+          if (window.deferIme && command.startsWith("select")) await new Promise(resolve => { window.resumeIme = resolve; });
+          if (window.deferBack && command === "back") await new Promise(resolve => { window.resumeBack = resolve; });
+          if (/^[2-9]$/.test(command)) Object.assign(context, { preedit: "64", candidates: ["你"] });
+          if (command.startsWith("select")) context.commit = "你";
+          if (command === "back" || command === "space") context.ok = false;
+          return { status: "ready", context };
+        }
+      }
+    });
+  };
+  window.getProductSettings = () => loadSettings(localStorage);
+  window.resetProduct = () => window.product({ native: defaults.native, t9: defaults.t9 });
+  window.owner = owner;
+  window.event = event;
+  window.nativeTouches = 0;
+  window.keys = 0;
+  window.outside = 0;
+  document.querySelector("#outside").addEventListener("click", () => window.outside++);
+  window.registrations = () => [...signals.values()].reduce((sum, set) => sum + set.size, 0);
+  window.openKeyboard = (shape = "normal") => {
+    target.focus();
+    const nav = document.createElement("div");
+    nav.id = "virtual keyboard";
+    const grid = document.createElement("section");
+    grid.setAttribute("role", "grid");
+    if (shape === "transformed") nav.style.transform = "translateX(50px)";
+    if (shape === "layer") nav.style.cssText = "position:absolute;inset:0;pointer-events:auto";
+    nav.append(grid);
+    for (const ch of (shape === "unknown" ? "ab" : "qwertasdfg")) {
+      const button = document.createElement("button");
+      button.textContent = button.dataset.key = ch;
+      button.dataset.keyRow = "0";
+      button.dataset.keyCol = grid.childElementCount;
+      button.tabIndex = -1;
+      button.onpointerdown = e => e.preventDefault();
+      button.onclick = () => { target.value += ch; window.keys++; };
+      grid.append(button);
+    }
+    grid.addEventListener("touchstart", () => window.nativeTouches++);
+    layer.classList.toggle("flow", shape === "positioner");
+    if (shape === "positioner") {
+      const stage = document.createElement("div");
+      stage.className = "stage";
+      const positioner = document.createElement("div");
+      positioner.className = "native-positioner";
+      const glass = document.createElement("div");
+      glass.className = "native-glass";
+      positioner.append(glass, nav);
+      layer.replaceChildren(stage, positioner);
+    } else layer.replaceChildren(nav);
+    owner.VirtualKeyboardManager.IsShowingVirtualKeyboard.Value = true;
+    event("visible", true);
+    event("open");
+  };
+  window.closeKeyboard = ({ retain = false } = {}) => {
+    owner.VirtualKeyboardManager.IsShowingVirtualKeyboard.Value = false;
+    event("visible", false);
+    event("close");
+    if (!retain) layer.replaceChildren();
+  };
+</script>

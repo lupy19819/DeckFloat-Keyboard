@@ -1,0 +1,474 @@
+import { mountProduct } from "../../product/panel.ts";
+import type { Product } from "../../product/panel.ts";
+import { keyboardRoot, nonSecretTarget, submitSample } from "./contract.ts";
+import type { Owner, SteamHost } from "./contract.ts";
+import { createLog, rectNumbers } from "../../diagnostics/log.ts";
+import { peelInPageBackdrop } from "./presentation.ts";
+import type { ClassLookup } from "./presentation.ts";
+import { observeTouch } from "../../diagnostics/events.ts";
+import { controlStyle, floatKeyboard, isolateControl } from "../../layout/float.ts";
+
+export type Probe = "geometry" | "routing" | "unicode" | "presentation" | "logging";
+type Options = Partial<Record<Probe, boolean>>;
+type Report = { session: string; geometry: string; routing: string; unicode: string; presentation: string; product: string };
+const idleReport: Report = { session: "等待原生键盘", geometry: "—", routing: "—", unicode: "—", presentation: "—", product: "—" };
+
+export function createProbes(host: SteamHost, lookup?: ClassLookup) {
+  let options: Options = {};
+  let product: Product | undefined;
+  const lifecycle = new AbortController();
+  const log = createLog();
+  let nativeSuspended = false;
+  let previousOwner: Owner | undefined;
+  let recordingEpoch = 0;
+  const parked = new WeakSet<Document>();
+  let rejected = new WeakSet<HTMLElement>();
+  let report = idleReport;
+  let stopped = false;
+  let pending: number | undefined;
+  let transientUntil = 0;
+  let sessionNumber = 0;
+  let session: ReturnType<typeof startSession> | undefined;
+  const observers = new Map<Document, { observer: MutationObserver; lifetime: AbortController }>();
+  type ObserverWindow = Window & { MutationObserver: typeof MutationObserver };
+  const subscribers = new Set<() => void>();
+  const submitted = new WeakSet<HTMLElement>();
+  const registrations: Array<{ unregister(): void }> = [];
+
+  function update(patch: Partial<Report>) {
+    if (Object.entries(patch).every(([key, value]) => report[key as keyof Report] === value)) return;
+    report = { ...report, ...patch };
+    for (const listener of subscribers) listener();
+  }
+
+  const current = () => session?.number ?? 0;
+
+  const active = (settings: Options, feature: Product | undefined) =>
+    Object.values(settings).some(Boolean) || feature?.settings.enabled === true;
+
+  function invalidate() {
+    session?.disarm();
+    schedule();
+  }
+
+  function schedule() {
+    if (stopped || pending !== undefined || !active(options, product)) return;
+    pending = host.setTimeout(() => {
+      pending = undefined;
+      reconcile();
+    });
+  }
+
+  function isOpen(owner: Owner) {
+    return owner.VirtualKeyboardManager?.IsShowingVirtualKeyboard?.Value === true;
+  }
+
+  function getOwner() {
+    return host.SteamUIStore?.ActiveWindowInstance;
+  }
+
+  // Fast-track a recognized keyboard before the next paint, never unknown structures.
+  function fastMount(doc?: Document): boolean {
+    if (stopped || session || nativeSuspended || !product?.settings.enabled ||
+        product.settings.layout !== "t9" || options.geometry || options.unicode) return false;
+    try {
+      const candidate = getOwner();
+      const targetDoc = candidate?.BrowserWindow?.document;
+      if (!candidate || !targetDoc || (doc && targetDoc !== doc) || !isOpen(candidate) || parked.has(targetDoc)) return false;
+      const root = keyboardRoot(targetDoc);
+      if (!root || rejected.has(root)) return false;
+      if (pending !== undefined) host.clearTimeout(pending);
+      pending = undefined;
+      reconcile();
+      return true;
+    } catch { return false; }
+  }
+
+  function reconcile() {
+    try {
+      const owner = getOwner();
+      if (previousOwner !== owner) {
+        log.record(current(), "window", owner ? 1 : 0);
+        previousOwner = owner;
+      }
+      const documents = new Set([host.document]);
+      for (const instance of [owner, ...(host.SteamUIStore?.WindowStore?.SteamUIWindows ?? [])]) {
+        try {
+          const doc = instance?.BrowserWindow?.document;
+          if (doc?.defaultView) documents.add(doc);
+        } catch {
+          // The native window can close while the registry updates.
+        }
+      }
+      for (const doc of documents) {
+        if (observers.has(doc) || !doc.documentElement) continue;
+        const win = doc.defaultView as ObserverWindow;
+        const observer = new win.MutationObserver(() => {
+          if (!fastMount(doc)) schedule();
+        });
+        observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true,
+          attributeFilter: ["hidden", "aria-hidden", "id", "role"] });
+        const docLifetime = new AbortController();
+        observeDocument(doc, docLifetime.signal);
+        observers.set(doc, { observer, lifetime: docLifetime });
+      }
+      for (const [doc, { observer, lifetime }] of observers) {
+        if (documents.has(doc)) continue;
+        observer.disconnect();
+        lifetime.abort();
+        observers.delete(doc);
+      }
+
+      const doc = owner?.BrowserWindow?.document;
+      const open = Boolean(owner && !nativeSuspended && doc && !parked.has(doc) && isOpen(owner));
+      const root = open && doc ? keyboardRoot(doc) : undefined;
+      if (session && (!root || session.root !== root || session.owner !== owner ||
+        session.manager !== owner?.VirtualKeyboardManager)) {
+        const transient = !nativeSuspended && session.root.isConnected && isOpen(session.owner) &&
+          (!owner || (owner === session.owner && !root && session.manager === owner.VirtualKeyboardManager));
+        if (transient) {
+          const now = host.performance.now();
+          if (!transientUntil) transientUntil = now + 150;
+          if (now < transientUntil) {
+            if (pending === undefined) pending = host.setTimeout(() => { pending = undefined; reconcile(); }, Math.ceil(transientUntil - now));
+            return;
+          }
+        }
+        transientUntil = 0;
+        endSession(session.owner !== owner ? 2 : !open ? 1 : root ? 3 : 4);
+      } else transientUntil = 0;
+      if (owner && root && !session && !rejected.has(root)) {
+        try {
+          session = startSession(owner, root);
+        } catch {
+          rejected.add(root);
+          log.record(sessionNumber, "exception", 1);
+          update({ session: "会话探针初始化失败，已恢复" });
+        }
+      }
+      if (!session && !root) {
+        const waiting = open ? "已唤起，结构未匹配" : "等待原生键盘";
+        if (open && report.session !== waiting) log.record(0, "contract", 1);
+        update({ session: waiting });
+      }
+    } catch {
+      log.record(current(), "exception", 1);
+      endSession(6);
+      update({ session: "原生接口读取失败" });
+    }
+  }
+
+  function endSession(reason: number) {
+    const previous = session;
+    session = undefined;
+    transientUntil = 0;
+    if (!previous) return;
+    log.record(previous.number, "detach", reason);
+    let warm = false;
+    try { warm = reason === 1 && !isOpen(previous.owner); } catch { /* closed window: stop immediately */ }
+    previous.stop(warm);
+  }
+
+  function observeDocument(doc: Document, signal: AbortSignal) {
+    const win = doc.defaultView;
+    const park = () => {
+      if (parked.has(doc)) return;
+      parked.add(doc);
+      log.record(current(), "power", 3);
+      if (session?.root.ownerDocument === doc) endSession(7);
+      schedule();
+    };
+    const wake = () => {
+      parked.delete(doc);
+      log.record(current(), "power", 4);
+      invalidate();
+    };
+    win?.addEventListener("pagehide", park, { signal });
+    win?.addEventListener("pageshow", wake, { signal });
+    doc.addEventListener("freeze", park, { signal });
+    doc.addEventListener("resume", wake, { signal });
+  }
+
+  function startSession(owner: Owner, root: HTMLElement) {
+    const doc = root.ownerDocument;
+    const win = doc.defaultView!;
+    const manager = owner.VirtualKeyboardManager;
+    const lifetime = new AbortController();
+    const { signal } = lifetime;
+    const cleanup: Array<() => void> = [() => lifetime.abort()];
+    let keepWarm = false;
+    const rectLabel = () => {
+      const rect = root.getBoundingClientRect();
+      const { clientWidth, clientHeight } = doc.documentElement;
+      return `${Math.round(rect.width)}×${Math.round(rect.height)} / ${clientWidth}×${clientHeight} CSS px · DPR ${win.devicePixelRatio}`;
+    };
+    const number = ++sessionNumber;
+    log.record(number, "attach", 0);
+    log.record(number, "nativeRect", 0, rectNumbers(root));
+    update({ ...idleReport, session: `会话 ${number} · ${rectLabel()}` });
+
+    let mounted: ReturnType<typeof mountProduct> | undefined;
+    let armedTarget: Element | null | undefined;
+    let armedRoute: string | undefined;
+    let armedApp: number | undefined;
+    let armedRef: object | null | undefined;
+    let used = submitted.has(root);
+    let button: HTMLButtonElement | undefined;
+    function disarm() {
+      mounted?.invalidate();
+      if (armedTarget !== undefined) log.record(number, "unicode", 5);
+      armedTarget = undefined;
+      armedRoute = undefined;
+      armedApp = undefined;
+      armedRef = undefined;
+      if (button && !used) button.textContent = "准备 Unicode";
+    }
+
+    try {
+      if (options.presentation) {
+        const patch = peelInPageBackdrop(root, lookup);
+        if (patch) {
+          cleanup.push(patch.stop);
+          log.record(number, "positionerBefore", 0, patch.before);
+          log.record(number, "positionerAfter", 0, rectNumbers(patch.positioner));
+        }
+        log.record(number, "backdrop", patch ? 1 : 2);
+        update({ presentation: patch ? "已隐藏网页背景并解除网页占位" : "未匹配网页 Positioner，保留原状" });
+      }
+      if (product?.settings.enabled && !options.geometry && !options.unicode) {
+        mounted = mountProduct(host, owner, root, product, value => update({ product: value }),
+          (event, result, metrics) => log.record(number, event, result, metrics));
+        cleanup.push(() => mounted?.release(keepWarm));
+      } else if (product?.settings.enabled) {
+        update({ product: "A/C 诊断期间使用原生会话" });
+      }
+      if (options.geometry) {
+        const original = rectLabel();
+        let rejected = false;
+        const stopFloat = floatKeyboard(root, (reason) => {
+          rejected = true;
+          log.record(number, "rollback", reason);
+          update({ geometry: "几何或中心命中不匹配，已恢复" });
+        }, () => log.record(number, "floatedRect", 0, rectNumbers(root)));
+        cleanup.push(stopFloat);
+        if (!rejected) update({ geometry: `${original} → ${rectLabel()}` });
+      }
+      if (options.routing || options.logging) observeTouch(root, signal, (routing) => { if (options.routing) update({ routing }); },
+        (event, result) => log.record(number, event, result));
+      const visibility = manager?.IsShowingVirtualKeyboard?.Subscribe?.((open) => {
+        log.record(number, "request", open ? 4 : 5);
+        if (!open) {
+          submitted.delete(root);
+          if (session?.number === number) endSession(1);
+        }
+        invalidate();
+      });
+      if (visibility) cleanup.push(() => visibility.Unsubscribe());
+      const target = manager?.OnActiveElementChanged?.Register?.(() => {
+        log.record(number, "focus", 4);
+        disarm();
+      });
+      if (target) cleanup.push(() => target.Unregister());
+      const unlisten = owner.History?.listen?.(invalidate);
+      if (typeof unlisten === "function") cleanup.push(unlisten);
+      win.addEventListener("blur", disarm, { signal });
+      doc.addEventListener("focusin", disarm, { signal, capture: true });
+      doc.addEventListener("focusout", disarm, { signal, capture: true });
+
+      if (options.unicode) {
+        if (used) {
+          update({ unicode: "本次键盘会话的样本按钮已使用" });
+        } else if (typeof manager?.HandleVirtualKeyDown !== "function") {
+          log.record(number, "unicode", 6);
+          update({ unicode: "原生提交接口不可用" });
+        } else {
+          button = doc.createElement("button");
+          button.type = "button";
+          button.tabIndex = -1;
+          button.textContent = "准备 Unicode";
+          button.style.cssText = `${controlStyle};right:0;top:0`;
+          const control = button;
+          isolateControl(control, signal);
+          doc.addEventListener("pointerdown", (event) => {
+            if (!event.composedPath().includes(control)) disarm();
+          }, { signal, capture: true, passive: true });
+          control.addEventListener("pointerdown", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }, { signal });
+          control.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.isTrusted || event.detail < 1 || used) return;
+            function valid() {
+              const route = owner.History?.location?.pathname;
+              return session?.root === root && getOwner() === owner && owner.VirtualKeyboardManager === manager &&
+                isOpen(owner) && owner.MenuStore?.GetOpenSideMenu?.() === 0 &&
+                doc.hasFocus() && keyboardRoot(doc) === root &&
+                (nonSecretTarget(doc.activeElement) ||
+                  (route === "/keyboard" && Number(owner.MainRunningAppID) > 0 &&
+                    doc.activeElement === doc.body && !manager?.m_currentVirtualKeyboardRef));
+            }
+            try {
+              if (!valid()) {
+                disarm();
+                log.record(number, "unicode", 3);
+                update({ unicode: "当前焦点或会话条件不满足" });
+                return;
+              }
+              if (armedTarget === undefined) {
+                armedTarget = doc.activeElement;
+                armedRoute = owner.History?.location?.pathname;
+                armedApp = owner.MainRunningAppID;
+                armedRef = manager?.m_currentVirtualKeyboardRef;
+                log.record(number, "unicode", 1);
+                control.textContent = "填入固定样本";
+                update({ unicode: "已准备 · 请确认受控测试输入框" });
+                return;
+              }
+              if (armedTarget !== doc.activeElement || armedRoute !== owner.History?.location?.pathname ||
+                armedApp !== owner.MainRunningAppID || armedRef !== manager?.m_currentVirtualKeyboardRef) {
+                disarm();
+                log.record(number, "unicode", 3);
+                update({ unicode: "目标已变化，未调用" });
+                return;
+              }
+              used = true;
+              submitted.add(root);
+              const result = submitSample(manager, root, valid);
+              control.remove();
+              log.record(number, "unicode", { called: 2, blocked: 3, error: 4 }[result]);
+              update({ unicode: { called: "已调用 · 请核对输入框", blocked: "提交已拦截", error: "调用失败" }[result] });
+            } catch {
+              disarm();
+              log.record(number, "exception", 2);
+              update({ unicode: "提交能力检查失败" });
+            }
+          }, { signal });
+          root.append(control);
+          cleanup.push(() => control.remove());
+          update({ unicode: "等待手动准备" });
+        }
+      }
+    } catch (error) {
+      releaseAll();
+      log.record(number, "rollback", 3);
+      throw error;
+    }
+    function releaseAll(warm = false) {
+      keepWarm = warm;
+      for (const release of cleanup.splice(0).reverse()) {
+        try { release(); } catch { log.record(number, "exception", 3); }
+      }
+    }
+    return { root, owner, manager, disarm, number, stop: releaseAll };
+  }
+
+  function purgeIdle() {
+    try { void product?.ime.purgeIdle?.().catch(() => {}); } catch { /* older fixture/host */ }
+  }
+
+  function disconnect() {
+    if (pending !== undefined) host.clearTimeout(pending);
+    pending = undefined;
+    for (const { observer, lifetime } of observers.values()) {
+      observer.disconnect();
+      lifetime.abort();
+    }
+    previousOwner = undefined;
+    nativeSuspended = false;
+    observers.clear();
+    for (const registration of registrations.splice(0)) {
+      try { registration.unregister(); } catch { log.record(0, "exception", 3); }
+    }
+  }
+
+  function connect() {
+    const input = host.SteamClient?.Input;
+    const ui = host.SteamClient?.UI;
+    const note = (event: "focus" | "request" | "window", result: number) => () => {
+      log.record(current(), event, result);
+      if (event === "request" && (result === 1 || result === 2) && fastMount()) return;
+      invalidate();
+    };
+    const register = [
+      () => host.SteamClient?.System?.RegisterForOnSuspendRequest?.(() => {
+        nativeSuspended = true;
+        purgeIdle();
+        log.record(current(), "power", 1);
+        endSession(7);
+        schedule();
+      }),
+      () => host.SteamClient?.System?.RegisterForOnResumeFromSuspend?.(() => {
+        nativeSuspended = false;
+        log.record(current(), "power", 2);
+        endSession(7);
+        invalidate();
+      }),
+      () => host.SteamClient?.System?.UI?.RegisterForFocusChangeEvents?.(note("focus", 5)),
+      () => host.SteamClient?.System?.UI?.RegisterForOverlayGameWindowFocusChanged?.(note("focus", 6)),
+      () => ui?.RegisterDesiredSteamUIWindowsChanged?.(note("window", 2)),
+      () => input?.RegisterForUserKeyboardMessages?.(note("request", 1)),
+      () => input?.RegisterForGameKeyboardMessages?.(note("request", 2)),
+      () => input?.RegisterForUserDismissKeyboardMessages?.(note("request", 3)),
+    ];
+    for (const subscribe of register) {
+      try {
+        const registration = subscribe();
+        if (registration?.unregister) registrations.push(registration);
+      } catch { log.record(current(), "exception", 4); }
+    }
+  }
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    endSession(8);
+    purgeIdle();
+    disconnect();
+    lifecycle.abort();
+    subscribers.clear();
+  }
+
+  host.addEventListener("pagehide", event => {
+    if (!event.persisted) stop();
+  }, { signal: lifecycle.signal });
+
+  return {
+    getDiagnostics: log.snapshot,
+    getReport: () => report,
+    subscribe(listener: () => void) {
+      subscribers.add(listener);
+      return () => { subscribers.delete(listener); };
+    },
+    configure(next: Options, nextProduct?: Product) {
+      if (stopped) return;
+      const wasEnabled = active(options, product);
+      if (Boolean(next.logging) !== log.enabled) {
+        log.setEnabled(Boolean(next.logging));
+        const epoch = ++recordingEpoch;
+        if (next.logging) {
+          log.record(current(), "capture", 1);
+          void Promise.resolve().then(() => host.SteamClient?.System?.GetSystemInfo?.()).then(info => {
+            if (!stopped && log.enabled && epoch === recordingEpoch) log.setSteamBuild(info?.nSteamVersion);
+          }).catch(() => {
+            if (!stopped && epoch === recordingEpoch) log.record(0, "exception", 5);
+          });
+        }
+      }
+      options = next;
+      product = nextProduct;
+      rejected = new WeakSet();
+      endSession(5);
+      purgeIdle();
+      if (!active(next, product)) {
+        disconnect();
+        update(idleReport);
+        return;
+      }
+      if (!wasEnabled) connect();
+      schedule();
+    },
+    stop,
+  };
+}

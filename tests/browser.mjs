@@ -1,0 +1,460 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { chromium } from "playwright-core";
+
+const root = new URL("../", import.meta.url);
+const server = createServer((request, response) => {
+  const path = request.url;
+  if (path === "/") {
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    return response.end(readFileSync(new URL("prototype/mock.html", root)));
+  }
+  if (path === "/favicon.ico") { response.writeHead(204); return response.end(); }
+  if (!/^\/src\/[a-zA-Z0-9_/-]+\.(js|ts)$/.test(path) || path.includes("..")) {
+    response.writeHead(404); return response.end();
+  }
+  const code = readFileSync(new URL(path.slice(1).replace(/\.js$/, ".ts"), root), "utf8");
+  response.setHeader("Content-Type", "text/javascript; charset=utf-8");
+  response.end(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText);
+});
+await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+const systemChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const executablePath = process.env.CHROME_PATH ?? (existsSync(systemChrome) ? systemChrome : undefined);
+let browser;
+try {
+  browser = await chromium.launch({ executablePath });
+  console.log("Chromium", browser.version(), fileURLToPath(root));
+  for (const [width, height] of [[1920, 1080], [1600, 900], [1280, 800]]) {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    const exceptions = [];
+    page.on("pageerror", error => exceptions.push(error.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.waitForFunction(() => window.probes);
+    const panel = page.getByRole("grid");
+    const move = page.getByRole("button", { name: "移动面板" });
+    const resize = page.getByRole("button", { name: "缩放面板" });
+    const prepare = page.getByRole("button", { name: "准备 Unicode" });
+    const commit = page.getByRole("button", { name: "填入固定样本" });
+    const target = page.locator("#target");
+    await page.evaluate(() => window.openKeyboard());
+    assert.equal(await move.count(), 0);
+    await page.evaluate(() => window.probes.configure({ geometry: true, routing: true, unicode: true }));
+    await move.waitFor();
+    const start = await panel.boundingBox();
+    assert.ok(start.width < width && start.y > 0);
+    const cdp = await page.context().newCDPSession(page);
+    const drag = async (handle, end, cancel = false, extra = false) => {
+      const r = await handle.boundingBox();
+      let x = Math.round(r.x + r.width / 2);
+      let y = Math.round(r.y + r.height / 2);
+      const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+      await send("touchStart", [{ x, y, id: 1 }]);
+      if (extra) await send("touchStart", [{ x, y, id: 1 }, { x: 20, y: 20, id: 2 }]);
+      x = Math.max(0, Math.min(width - 1, end.x));
+      y = Math.max(0, Math.min(height - 1, end.y));
+      await send("touchMove", extra ? [{ x, y, id: 1 }, { x: 25, y: 19, id: 2 }] : [{ x, y, id: 1 }]);
+      await send(cancel ? "touchCancel" : "touchEnd", []);
+    };
+    await drag(move, { x: 0, y: 0 }, true, true);
+    const corner = await panel.boundingBox();
+    assert.ok(corner.x <= 2 && corner.y <= 2, JSON.stringify(corner));
+    await drag(resize, { x: Math.round(corner.width * 0.8), y: Math.round(corner.height * 0.75) });
+    const compact = await panel.boundingBox();
+    assert.ok(compact.width < corner.width);
+    await drag(move, { x: width - 1, y: height - 1 });
+    const shifted = await panel.boundingBox();
+    assert.ok(Math.abs(shifted.x + shifted.width - width) < 2 && Math.abs(shifted.y + shifted.height - height) < 2);
+    assert.equal(await page.evaluate(() => window.nativeTouches), 0);
+    assert.equal(await target.evaluate(el => el.ownerDocument.activeElement === el), true);
+    await panel.locator('[data-key="t"]').tap();
+    await page.locator("#outside").tap();
+    assert.equal(await page.evaluate(() => window.keys), 1);
+    assert.equal(await page.evaluate(() => window.outside), 1);
+    assert.match(await page.evaluate(() => window.probes.getReport().routing), /区域外 [1-9].*命中差异 0/);
+    await target.focus();
+    await prepare.evaluate(button => button.click());
+    assert.equal(await commit.count(), 0);
+    await prepare.tap();
+    await page.locator("#another").focus();
+    assert.equal(await commit.count(), 0);
+    await page.locator("#secret").focus();
+    await prepare.tap();
+    assert.equal(await commit.count(), 0);
+    await target.focus();
+    await prepare.tap();
+    await page.evaluate(() => window.event("focus"));
+    assert.equal(await commit.count(), 0);
+    await prepare.tap();
+    await commit.tap();
+    assert.equal(await target.inputValue(), "tDeckFloat 中文验证 123，OK");
+    assert.deepEqual(await page.evaluate(() => window.calls), [["DeckFloat 中文验证 123，OK", false]]);
+    await page.evaluate(() => window.probes.configure({ geometry: false, routing: true, unicode: true }));
+    await move.waitFor({ state: "detached" });
+    await page.waitForFunction(() => window.probes.getReport().unicode.includes("已使用"));
+    assert.equal(await prepare.count(), 0);
+    assert.equal((await panel.boundingBox()).width, width);
+    await page.evaluate(() => {
+      window.closeKeyboard();
+      window.owner.VirtualKeyboardManager.HandleVirtualKeyDown = undefined;
+      window.openKeyboard("layer");
+    });
+    await page.waitForFunction(() => window.probes.getReport().unicode.includes("不可用"));
+    await page.mouse.click(8, 8);
+    assert.match(await page.evaluate(() => window.probes.getReport().routing), /区域外 1/);
+    assert.equal(await page.evaluate(() => window.outside), 1);
+    await page.evaluate(() => {
+      window.closeKeyboard();
+      window.openKeyboard("unknown");
+    });
+    await page.waitForFunction(() => window.probes.getReport().session.includes("未匹配"));
+    await page.evaluate(() => {
+      window.probes.configure({ geometry: true, routing: true, unicode: false });
+      window.closeKeyboard();
+      window.openKeyboard("transformed");
+    });
+    await page.waitForFunction(() => window.probes.getReport().geometry.includes("已恢复"));
+    assert.equal(await move.count(), 0);
+    await page.evaluate(() => window.closeKeyboard());
+    for (let i = 0; i < 50; i++) {
+      await page.evaluate(() => window.openKeyboard());
+      await move.waitFor();
+      await page.evaluate(() => window.closeKeyboard({ retain: true }));
+      await move.waitFor({ state: "detached" });
+      assert.equal(await page.evaluate(() => window.registrations()), 5);
+    }
+    await page.evaluate(() => {
+      window.owner.VirtualKeyboardManager.HandleVirtualKeyDown = (value, shift) => {
+        window.calls.push([value, shift]);
+        throw new Error("the native bridge failed");
+      };
+      window.probes.configure({ geometry: false, routing: false, unicode: true });
+      window.openKeyboard();
+      document.activeElement.blur();
+    });
+    await prepare.waitFor();
+    await page.evaluate(() => { window.owner.MainRunningAppID = 0; });
+    await prepare.tap();
+    assert.equal(await commit.count(), 0);
+    await page.evaluate(() => {
+      window.owner.MainRunningAppID = 7;
+      window.owner.History.location.pathname = "/gameapiosk";
+    });
+    await prepare.tap();
+    assert.equal(await commit.count(), 0);
+    await page.evaluate(() => { window.owner.History.location.pathname = "/keyboard"; });
+    await prepare.tap();
+    await commit.tap();
+    assert.match(await page.evaluate(() => window.probes.getReport().unicode), /调用失败/);
+    assert.equal(await prepare.count(), 0);
+    assert.equal(await page.evaluate(() => window.calls.length), 2);
+    assert.equal(await target.inputValue(), "tDeckFloat 中文验证 123，OK");
+    await page.evaluate(() => {
+      window.probes.configure({ logging: true });
+      window.openKeyboard("positioner");
+    });
+    await page.waitForFunction(() => window.probes.getDiagnostics().steamBuild === 1794536281);
+    await page.evaluate(() => {
+      window.probes.configure({ logging: true, geometry: true });
+      window.openKeyboard("transformed");
+    });
+    await page.waitForFunction(() => window.probes.getReport().geometry.includes("已恢复"));
+    await page.evaluate(() => {
+      window.probes.configure({ logging: true });
+      window.openKeyboard("positioner");
+    });
+    await page.waitForFunction(() => document.querySelector(".stage"));
+    const stage = page.locator(".stage");
+    assert.equal((await stage.boundingBox()).height, height - 260);
+    await page.evaluate(() => window.probes.configure({ logging: true, presentation: true, geometry: true }));
+    await move.waitFor();
+    assert.equal((await stage.boundingBox()).height, height);
+    assert.equal(await page.locator(".native-glass").evaluate(el => getComputedStyle(el).opacity), "0");
+    await page.evaluate(() => window.event("suspend"));
+    assert.equal(await move.count(), 0);
+    assert.equal((await stage.boundingBox()).height, height - 260);
+    await page.evaluate(() => window.event("resume"));
+    await move.waitFor();
+    await page.evaluate(() => window.switchWindow());
+    await move.waitFor({ state: "detached" });
+    await page.evaluate(() => {
+      window.SteamUIStore.ActiveWindowInstance = window.owner;
+      window.event("focus");
+    });
+    await move.waitFor();
+    const sessionBeforeRemount = await page.evaluate(() => window.probes.getReport().session);
+    await page.evaluate(() => window.openKeyboard("positioner"));
+    await page.waitForFunction(previous => window.probes.getReport().session !== previous, sessionBeforeRemount);
+    await move.waitFor();
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event("freeze"));
+      window.event("focus");
+    });
+    await move.waitFor({ state: "detached" });
+    await page.evaluate(() => document.dispatchEvent(new Event("resume")));
+    await move.waitFor();
+    await target.fill("sensitive fixture text");
+    await page.locator("#secret").fill("private fixture password");
+    await page.mouse.click(5, 5);
+    const diag = await page.evaluate(() => window.probes.getDiagnostics());
+    const events = new Set(diag.rows.map(row => row[2]));
+    for (const code of [1, 2, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15, 16]) assert.ok(events.has(code), "missing event " + code);
+    assert.equal(diag.rows.some(row => row.some(value => !Number.isInteger(value))), false);
+    assert.ok(!/sensitive|private|中文验证/.test(JSON.stringify(diag)));
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
+    assert.equal(await page.locator("[data-deckfloat-positioner]").count(), 0);
+    assert.equal((await stage.boundingBox()).height, height - 260);
+    await page.evaluate(() => window.probes.stop());
+    assert.equal(await page.evaluate(() => window.registrations()), 0);
+    assert.equal(await page.locator("[data-deckfloat-m0]").count(), 0);
+    assert.deepEqual(exceptions, []);
+    if (width === 1280) {
+      await page.reload();
+      await page.waitForFunction(() => window.product);
+      await page.evaluate(() => { window.product({ layout: "native" }, true); window.openKeyboard(); });
+      const edge = name => page.locator('[data-df-edge="' + name + '"]');
+      const nativeStart = await panel.boundingBox();
+      const moveGrip = await edge("move").boundingBox();
+      await drag(edge("move"), { x: moveGrip.x + 24 - 150, y: moveGrip.y + 22 - 120 });
+      const movedProduct = await panel.boundingBox();
+      assert.ok(movedProduct.x < nativeStart.x - 80 && movedProduct.y < nativeStart.y - 80);
+      const widthGrip = await edge("width").boundingBox();
+      await drag(edge("width"), { x: widthGrip.x + widthGrip.width / 2 - 85, y: widthGrip.y + 22 });
+      const narrowed = await panel.boundingBox();
+      assert.ok(narrowed.width < movedProduct.width - 50);
+      assert.ok(Math.abs(narrowed.height - movedProduct.height) < 1);
+      const heightGrip = await edge("height").boundingBox();
+      await drag(edge("height"), { x: heightGrip.x + heightGrip.width / 2, y: heightGrip.y + 22 - 40 });
+      const reshaped = await panel.boundingBox();
+      assert.ok(reshaped.height < narrowed.height - 20 && Math.abs(reshaped.width - narrowed.width) < 1);
+      await page.evaluate(() => window.closeKeyboard());
+      await page.evaluate(() => window.openKeyboard());
+      await page.locator("[data-df-native]").waitFor();
+      assert.deepEqual(await panel.boundingBox(), reshaped);
+      await page.reload();
+      await page.waitForFunction(() => window.product);
+      await page.evaluate(() => { window.product(); window.openKeyboard(); });
+      await page.locator("[data-df-native]").waitFor();
+      assert.deepEqual(await panel.boundingBox(), reshaped);
+      await page.evaluate(() => window.resetProduct());
+      await page.waitForFunction(() => window.getProductSettings().native.width === 880);
+      await page.evaluate(() => { window.productLogging = true; window.product({ layout: "t9" }); });
+      const custom = page.getByLabel("DeckFloat 九键");
+      await custom.waitFor();
+      assert.equal(await page.locator("[data-df-owned-hidden]").count(), 1);
+      // New M1 edit regressions: mode switching cannot silently discard composition;
+      // punctuation resolves the displayed candidate in one native submission.
+      await custom.getByRole("button", { name: "6 MNO" }).tap();
+      await page.waitForFunction(() => document.querySelector(".df-composing")?.textContent === "64");
+      await custom.getByRole("button", { name: "EN", exact: true }).tap();
+      assert.equal(await custom.locator('.df-keys').getAttribute('data-language'), '中');
+      assert.match(await custom.locator('.df-composing').textContent(), /先选词/);
+      const literalBefore = await page.evaluate(() => window.calls.length);
+      await custom.getByRole("button", { name: "，", exact: true }).tap();
+      await page.waitForFunction(() => document.querySelector("#target").value === "你，");
+      assert.deepEqual(await page.evaluate(n => window.calls.slice(n), literalBefore), [["你，", false]]);
+      await target.evaluate(el => { el.value = ""; });
+      for (const symbol of ["2 ABC", "6 MNO"]) await custom.getByRole("button", { name: symbol }).tap();
+      await custom.getByRole("button", { name: "你", exact: true }).tap();
+      await page.waitForFunction(() => document.querySelector("#target").value === "你");
+      await custom.getByRole("button", { name: "EN", exact: true }).tap();
+      await custom.getByRole("button", { name: "q", exact: true }).tap();
+      await page.waitForFunction(() => document.querySelector("#target").value === "你q");
+      await custom.getByRole("button", { name: "123", exact: true }).tap();
+      await custom.getByRole("button", { name: "2", exact: true }).tap();
+      await page.waitForFunction(() => document.querySelector("#target").value === "你q2");
+      await custom.getByRole("button", { name: "符", exact: true }).tap();
+      await custom.getByRole("button", { name: "，", exact: true }).tap();
+      await page.waitForFunction(() => document.querySelector("#target").value === "你q2，");
+      await custom.getByRole("button", { name: "中", exact: true }).tap();
+      await custom.getByRole("button", { name: "6 MNO" }).tap();
+      await page.evaluate(() => { window.deferIme = true; });
+      await custom.getByRole("button", { name: "你", exact: true }).tap();
+      await page.waitForFunction(() => window.resumeIme);
+      await page.locator("#another").focus();
+      await page.evaluate(() => window.resumeIme());
+      await page.waitForFunction(() => !document.querySelector(".df-candidates")?.textContent.includes("你"));
+      assert.equal(await page.locator("#another").inputValue(), "");
+      assert.equal(await target.inputValue(), "你q2，");
+      await custom.getByRole("button", { name: "原生", exact: true }).tap();
+      await custom.waitFor({ state: "detached" });
+      await page.locator("[data-df-native]").waitFor();
+      await page.evaluate(() => { window.noIme = true; window.product({ layout: "t9" }); });
+      await page.waitForFunction(() => window.probes.getReport().product.includes("保留原生"));
+      assert.equal(await page.locator("[data-df-owned-hidden]").count(), 0);
+      assert.ok(await page.evaluate(() => window.closedTokens.length > 0));
+      await page.evaluate(() => {
+        window.noIme = false;
+        window.owner.MainRunningAppID = 23;
+        window.owner.History.location.pathname = "/keyboard";
+        window.owner.VirtualKeyboardManager.m_currentVirtualKeyboardRef = {};
+        window.owner.VirtualKeyboardManager.m_ActiveElementProps = {};
+        document.activeElement.blur();
+        window.product({ layout: "t9" });
+      });
+      await custom.waitFor();
+      const before = await page.evaluate(() => window.calls.length);
+      await custom.getByRole("button", { name: "123", exact: true }).tap();
+      await custom.getByRole("button", { name: "3", exact: true }).tap();
+      await page.waitForFunction(n => window.calls.length === n + 1, before);
+      assert.deepEqual(await page.evaluate(() => window.calls.at(-1)), ["3", false]);
+      await page.locator("#secret").focus();
+      await custom.getByRole("button", { name: "6", exact: true }).tap();
+      assert.equal(await custom.count(), 1);
+      assert.equal(await page.evaluate(() => window.calls.length), before + 1);
+      assert.equal(await page.locator("#secret").inputValue(), "");
+
+      await page.evaluate(() => { window.deferOpen = true; window.product({ layout: "t9" }); window.openKeyboard(); });
+      await page.waitForFunction(() => window.ongoingStart);
+      const openingOwner = await page.evaluate(() => window.ongoingStart.owner);
+      await page.evaluate(() => window.closeKeyboard());
+      await page.waitForFunction(owner => window.cancelledStarts.includes(owner), openingOwner);
+      await page.evaluate(() => {
+        window.ongoingStart.resolve();
+        window.ongoingStart = undefined;
+        window.deferOpen = false;
+        window.product({ layout: "t9" });
+        window.openKeyboard();
+      });
+      await custom.waitFor();
+      const nav = page.locator('[id="virtual keyboard"]');
+      await nav.evaluate(node => {
+        node.dispatchEvent(new CustomEvent("vgp_onbuttondown", { bubbles: true, detail: { button: 19 } }));
+        node.dispatchEvent(new CustomEvent("vgp_onbuttonup", { bubbles: true, detail: { button: 19 } }));
+      });
+      assert.equal(await custom.count(), 1);
+      const keyGrid = custom.locator(".df-keys");
+      const tap = name => keyGrid.getByRole("button", { name, exact: true }).tap();
+      const commandsBefore = await page.evaluate(() => window.imeCommands.length);
+      for (const key of ["1 分词", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV", "9 WXYZ", "清空"]) {
+        await tap(key);
+      }
+      assert.deepEqual(await page.evaluate(n => window.imeCommands.slice(n).map(([, command]) => command), commandsBefore),
+        [..."123456789", "clear"]);
+      for (const [mode, text] of [
+        ["123", "0123456789.-+,"],
+        ["符", "，。？！：；、@#（）《》—"],
+        ["EN", "abcdefghijklmnopqrstuvwxyz"],
+      ]) {
+        await custom.getByRole("button", { name: mode, exact: true }).tap();
+        const value = await target.inputValue();
+        for (const character of text) await tap(character);
+        await page.waitForFunction(expected => document.querySelector("#target").value === expected, value + text);
+      }
+      await custom.getByRole("button", { name: "英文大写" }).tap();
+      assert.equal(await custom.getByRole("button", { name: "英文大写" }).getAttribute("aria-pressed"), "true");
+      await tap("A");
+      await custom.getByRole("button", { name: "123", exact: true }).tap();
+      await custom.getByRole("button", { name: "EN", exact: true }).tap();
+      await tap("B");
+      await custom.getByRole("button", { name: "英文大写" }).tap();
+      await tap("c");
+      assert.match(await target.inputValue(), /ABc$/);
+      const deleteCount = () => page.evaluate(() => window.calls.filter(([key]) => key === "Backspace").length);
+      const stopTouch = type => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: [] });
+      const beginHold = async () => {
+        const r = await keyGrid.getByRole("button", { name: "⌫", exact: true }).boundingBox();
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart",
+          touchPoints: [{ x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), id: 7 }] });
+      };
+      const waitDeletes = count => page.waitForFunction(n =>
+        window.calls.filter(([key]) => key === "Backspace").length >= n, count);
+      const assertStopped = async () => {
+        const count = await deleteCount();
+        await page.waitForTimeout(260);
+        assert.equal(await deleteCount(), count);
+      };
+      const initialDeletes = await deleteCount();
+      await tap("⌫");
+      await waitDeletes(initialDeletes + 1);
+      assert.equal(await deleteCount(), initialDeletes + 1);
+      for (const [end, action] of [
+        ["touchEnd", async () => {}],
+        ["touchCancel", async () => {}],
+        ["touchEnd", () => page.evaluate(() => window.dispatchEvent(new Event("blur")))],
+        ["touchEnd", () => page.locator("#another").focus()],
+        ["touchEnd", async () => {
+          await custom.getByRole("button", { name: "123", exact: true }).click();
+          assert.equal(await keyGrid.getAttribute("data-language"), "123");
+        }],
+        ["touchEnd", () => page.evaluate(() => window.product({ layout: "native" }))],
+        ["touchEnd", () => page.evaluate(() => window.closeKeyboard())],
+      ]) {
+        await beginHold();
+        await waitDeletes(await deleteCount() + 2);
+        await action();
+        const beforeRelease = await deleteCount();
+        await stopTouch(end);
+        assert.equal(await deleteCount(), beforeRelease);
+        await assertStopped();
+        await target.focus();
+        await page.evaluate(() => { window.product({ layout: "t9" }); if (!document.querySelector('[role="grid"]')) window.openKeyboard(); });
+        await custom.waitFor();
+      }
+      await page.evaluate(() => { window.deferBack = true; });
+      const deferredCount = await deleteCount();
+      await beginHold();
+      await page.waitForFunction(() => typeof window.resumeBack === "function");
+      await stopTouch("touchEnd");
+      await page.evaluate(() => { window.deferBack = false; window.resumeBack(); });
+      await assertStopped();
+      assert.equal(await deleteCount(), deferredCount);
+
+      const propagated = await nav.evaluate(node => {
+        let originalSeen = false;
+        node.addEventListener("vgp_onbuttondown", event => { originalSeen = !event.defaultPrevented &&
+          !node.querySelector("[data-df-owned-hidden]"); }, { once: true });
+        node.dispatchEvent(new CustomEvent("vgp_onbuttondown", { bubbles: true, detail: { button: 9 } }));
+        return originalSeen;
+      });
+      assert.equal(propagated, false);
+      assert.equal(await custom.count(), 1);
+      await custom.getByRole("button", { name: "6 MNO" }).evaluate(button => {
+        const r = button.getBoundingClientRect();
+        const cover = document.createElement("div");
+        cover.id = "cover-key";
+        cover.style.cssText = `position:fixed;z-index:2147483647;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
+        document.body.append(cover);
+        window.dispatchEvent(new Event("resize"));
+      });
+      await custom.waitFor({ state: "detached" });
+      assert.match(await page.evaluate(() => window.probes.getReport().product), /部分按键被遮挡/);
+      assert.equal(await page.locator("[data-df-owned-hidden]").count(), 0);
+      await page.evaluate(() => {
+        document.querySelector("#cover-key").remove();
+        window.product({ layout: "t9" });
+        window.throwSubmit = true;
+      });
+      await custom.waitFor();
+      await custom.getByRole("button", { name: "，", exact: true }).tap();
+      await custom.waitFor({ state: "detached" });
+      await page.evaluate(() => { window.throwSubmit = false; window.product({ layout: "t9" }); });
+      await custom.waitFor();
+      await beginHold();
+      await waitDeletes(await deleteCount() + 2);
+      await page.evaluate(() => window.probes.stop());
+      await stopTouch("touchEnd");
+      await assertStopped();
+      const diagnostics = await page.evaluate(() => window.probes.getDiagnostics());
+      const seen = (event, result) => diagnostics.rows.some(row => row[2] === event && row[3] === result);
+      assert.ok(diagnostics.rows.some(row => row[2] === 20 && row[3] === 1 && row[4] >= 0));
+      assert.ok(seen(20, 2) && seen(21, 1));
+      assert.ok(seen(22, 13));
+      assert.ok(seen(23, 1) && seen(23, 2) && seen(23, 4));
+      assert.ok(diagnostics.rows.every(row => row.every(Number.isInteger)));
+      assert.deepEqual(exceptions, []);
+      console.log("PASS M1 modal layout / per-key touch / case / repeat cancellation / fallback / numeric diagnostics");
+    }
+    await cdp.detach();
+    await page.close();
+    console.log(`PASS ${width}×${height} CSS px, touch + focus + Unicode guard + 50 lifecycle loops`);
+  }
+} finally {
+  try {
+    if (browser) await browser.close();
+  } finally {
+    server.close();
+  }
+}

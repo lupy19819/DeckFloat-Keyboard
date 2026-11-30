@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="deckfloat-editor" content="__EDITOR_TOKEN__">
+<title>DeckFloat · 九键触控原型</title>
+<link rel="stylesheet" href="/t9.css">
+<main>
+  <h1>九键触控原型</h1>
+  <label for="editor">本地测试输入框</label>
+  <textarea id="editor" rows="5" placeholder="例如：输入 64426，点选「你好」"></textarea>
+</main>
+<section id="keyboard" aria-label="九键拼音键盘">
+  <header>
+    <button id="move" type="button">拖动键盘</button>
+    <button id="reset" type="button">复位</button>
+  </header>
+  <output id="preedit" aria-label="拼音组合"></output>
+  <div class="strip">
+    <button type="button" data-action="prev" aria-label="上一页">‹</button>
+    <div id="candidates" aria-label="候选词"></div>
+    <button type="button" data-action="next" aria-label="下一页">›</button>
+  </div>
+  <div class="keys">
+    <button type="button" data-action="1">1 <small>分词</small></button>
+    <button type="button" data-action="2">2 <small>ABC</small></button>
+    <button type="button" data-action="3">3 <small>DEF</small></button>
+    <button type="button" data-action="back" aria-label="退格">⌫</button>
+    <button type="button" data-action="4">4 <small>GHI</small></button>
+    <button type="button" data-action="5">5 <small>JKL</small></button>
+    <button type="button" data-action="6">6 <small>MNO</small></button>
+    <button type="button" data-action="clear">清空</button>
+    <button type="button" data-action="7">7 <small>PQRS</small></button>
+    <button type="button" data-action="8">8 <small>TUV</small></button>
+    <button type="button" data-action="9">9 <small>WXYZ</small></button>
+    <button type="button" data-editor="0">0</button>
+    <button type="button" data-editor="，">，</button>
+    <button type="button" class="space" data-action="space">空格</button>
+    <button type="button" data-editor="。">。</button>
+  </div>
+  <footer>
+    <button id="height" type="button">↕ 调整高度</button>
+    <button id="width" type="button">↔ 调整宽度</button>
+  </footer>
+  <span id="status" role="status"></span>
+</section>
+<script type="module" src="/t9.mjs"></script>
+</html>
