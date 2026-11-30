@@ -306,10 +306,17 @@ try {
       await custom.getByRole("button", { name: "123", exact: true }).tap();
       await custom.getByRole("button", { name: "2", exact: true }).tap();
       await page.waitForFunction(() => document.querySelector("#target").value === "你q2");
+      assert.equal(await custom.getByRole("button", { name: "，", exact: true }).count(), 0);
+      assert.equal(await custom.getByRole("button", { name: ",", exact: true }).count(), 1);
       await custom.getByRole("button", { name: "符", exact: true }).tap();
+      assert.equal(await custom.getByRole("button", { name: "英文符号", exact: true }).getAttribute("aria-pressed"), "true");
+      await custom.getByRole("button", { name: "中文符号", exact: true }).tap();
       await custom.getByRole("button", { name: "，", exact: true }).tap();
       await page.waitForFunction(() => document.querySelector("#target").value === "你q2，");
       await custom.getByRole("button", { name: "符", exact: true }).tap();
+      assert.equal(await custom.locator(".df-keys").getAttribute("data-language"), "EN");
+      await custom.getByRole("button", { name: "EN", exact: true }).tap();
+      assert.equal(await custom.locator(".df-keys").getAttribute("data-language"), "中");
       await custom.getByRole("button", { name: "6 MNO" }).tap();
       await page.evaluate(() => { window.deferIme = true; });
       await custom.getByRole("button", { name: "你", exact: true }).tap();
