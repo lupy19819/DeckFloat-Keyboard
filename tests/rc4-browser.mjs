@@ -102,7 +102,7 @@ try {
  assert.equal(await page.evaluate(()=>window.openCount),openCount);
  assert.equal(await page.evaluate(()=>window.closedTokens.length),closeCount);
  await second.getByRole('button',{name:'你',exact:true}).tap();
- await second.locator('#secondText').evaluate(el=>{if(el.value!=='你')throw Error('wrong cross-window recipient: '+el.value)});
+ await page.waitForFunction(()=>document.querySelector('#secondWindow').contentDocument.querySelector('#secondText').value==='你');
  assert.equal(await page.locator('#target').inputValue(),'');
  await second.getByRole('button',{name:'6 MNO',exact:true}).tap();
  await second.getByRole('button',{name:'你',exact:true}).waitFor();

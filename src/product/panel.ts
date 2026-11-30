@@ -336,12 +336,12 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           if (!result) { rejectedSession(); if (engineAdvanced && ticket === shared.generation) resetComposition(2); }
           if (result && current()) {
             shared.context = result.context;
-            shared.notice = shared.pendingText ? "待确认："+pendingText : result.notice;
+            shared.notice = shared.pendingText ? "待确认："+shared.pendingText : result.notice;
           }
         }).catch(() => { if(shared.live) shared.fail?.(rejectedCommit ? "submit" : "input"); })
           .finally(() => {
             shared.pending--;
-            if (!stopped) keyUI.update(shared.clearComposition ? emptyContext : shared.context, shared.pending > 0, shared.clearComposition ? "" : shared.pendingText ? "待确认："+pendingText : shared.notice, Boolean(shared.pendingText));
+            shared.notify?.();
           });
       }, () => product.useNative(), signal, () => { if (custom) auditCustom(); },shared.mode);
 
