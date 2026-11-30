@@ -54,14 +54,16 @@ class UpdateTests(unittest.TestCase):
                 self.assertEqual(Path(result['path']).read_bytes(), data)
                 req.return_value = b'corrupt'; self.assertEqual(u.prepare(NEXT, offer['sha256'])['status'], 'checksum')
     def test_check(self):
-        with patch.object(u, 'request', return_value=json.dumps([release()]).encode()), patch.object(u, 'token', return_value=''):
+        with patch.object(u, 'installed_version', return_value=CURRENT), patch.object(u, 'request', return_value=json.dumps([release()]).encode()), patch.object(u, 'token', return_value=''):
             self.assertEqual(u.check()['status'], 'available')
+        with patch.object(u, 'installed_version', return_value=NEXT), patch.object(u, 'request', return_value=json.dumps([release()]).encode()), patch.object(u, 'token', return_value=''):
+            self.assertEqual(u.check()['status'], 'current')
         with patch.object(u, 'request', side_effect=OSError()), patch.object(u, 'token', return_value=''):
             self.assertEqual(u.check()['status'], 'network')
 
     def test_pending_newest_and_stable_channel(self):
         r=release('0.1.10-m1-rc.9'); r['assets']=[]
-        with patch.object(u, 'request', return_value=json.dumps([release(),r]).encode()), patch.object(u,'token',return_value=''):
+        with patch.object(u, 'installed_version', return_value=CURRENT), patch.object(u, 'request', return_value=json.dumps([release(),r]).encode()), patch.object(u,'token',return_value=''):
             result=u.check()
             self.assertEqual(result['status'],'pending')
             self.assertEqual(result['version'],'0.1.10-m1-rc.9')
