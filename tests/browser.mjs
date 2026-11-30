@@ -24,6 +24,48 @@ let browser;
 try {
   browser = await chromium.launch({ executablePath });
   console.log("Chromium", browser.version(), fileURLToPath(root));
+  // Test the actual credential DOM bridge separately from Steam's mocked keyboard.
+  {
+    const page = await browser.newPage();
+    await page.setContent('<input id="token" type="text"><input id="other" type="text">');
+    await page.addScriptTag({content: output});
+    await page.evaluate(() => {
+      const {observeCredentialField,pasteCredentialField}=window.__dfRequire("src/product/credential-entry.ts");
+      const field=document.querySelector("#token");
+      window.credentialStates=[];
+      window.disposeCredential=observeCredentialField(field,state=>window.credentialStates.push(state));
+      window.pasteCredential=()=>pasteCredentialField(field,()=>true);
+      window.SteamClient={Browser:{Paste(){document.activeElement.value="github_pat_"+"a".repeat(82);}}};
+    });
+    const token=page.locator("#token");
+    const other=page.locator("#other");
+    const fake="github_pat_"+"a".repeat(82);
+    assert.equal(await page.evaluate(()=>window.pasteCredential()),"ready");
+    assert.equal(await token.inputValue(),fake);
+    await token.evaluate(el=>{el.value="";});
+    await page.waitForFunction(()=>window.credentialStates.at(-1)==="empty");
+    await token.focus();
+    await token.evaluate((el,value)=>{
+      const data=new DataTransfer();data.setData("text/plain",value);
+      el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+    },fake);
+    assert.equal(await token.inputValue(),fake);
+    await token.evaluate(el=>{el.value="";});
+    await other.focus();
+    await other.evaluate((el,value)=>{
+      const data=new DataTransfer();data.setData("text/plain",value);
+      el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+    },fake);
+    assert.equal(await token.inputValue(),"");
+    await token.focus();
+    await token.evaluate((el,value)=>el.dispatchEvent(new InputEvent("beforeinput",{inputType:"insertFromPaste",data:value,bubbles:true,cancelable:true})),fake);
+    assert.equal(await token.inputValue(),fake);
+    await page.evaluate(()=>window.disposeCredential());
+    assert.equal(await token.inputValue(),"");
+    await page.close();
+    console.log("PASS credential native silent insertion / targeted paste / beforeinput / cleanup");
+  }
+
   for (const [width, height] of [[1920, 1080], [1600, 900], [1280, 800]]) {
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
     const exceptions = [];

@@ -1,7 +1,8 @@
 import { callable, definePlugin, openFilePicker } from "@decky/api";
-import { ButtonItem, findModule, PanelSection, PanelSectionRow, ToggleField, TextField } from "@decky/ui";
+import { ButtonItem, findModule, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
 import { createUpdateFlow } from "./product/updates.ts";
 import { importCredential } from "./product/credentials.ts";
+import { observeCredentialField, pasteCredentialField, validCredential } from "./product/credential-entry.ts";
 import type { Challenge, CredentialResult } from "./product/credentials.ts";
 import { currentVersion } from "./product/version.ts";
 import type { UpdateOffer, PreparedUpdate } from "./product/updates.ts";
@@ -10,6 +11,7 @@ import type { Frame, Settings } from "./product/settings.ts";
 import { chinesePack, packForLayout } from "./product/languages.ts";
 import type { Ime } from "./product/t9.ts";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { CSSProperties } from "react";
 import { createProbes } from "./adapters/steam/probes.ts";
 import type { Probe } from "./adapters/steam/probes.ts";
 import type { SteamHost } from "./adapters/steam/contract.ts";
@@ -92,61 +94,52 @@ export default definePlugin(() => {
     const [showCredential, setShowCredential] = useState(false);
     const [credentialMessage, setCredentialMessage] = useState("");
     const [savingCredential, setSavingCredential] = useState(false);
-    const credentialRoot = useRef<HTMLDivElement>(null);
-    const [tokenValue, setTokenValue] = useState("");
-    const tokenInput = () => credentialRoot.current?.querySelector<HTMLInputElement>("input[type=password]");
+    const credentialField = useRef<HTMLInputElement>(null);
+    const pasteBusy = useRef(false);
+    const [entryState, setEntryState] = useState<"empty" | "invalid" | "ready">("empty");
+    const tokenInput = () => credentialField.current;
     useEffect(() => {
       if (!showCredential) return;
       credentialEntryActive = true;
       refresh();
-      const root = credentialRoot.current;
-      const win = root?.ownerDocument.defaultView;
-      // Native Steam paste may update the DOM without a React change event.
-      const sync = () => { const field = tokenInput(); if (field) setTokenValue(field.value); };
-      const timer = win?.setInterval(sync, 100);
-      root?.addEventListener("input", sync);
+      const field = tokenInput();
+      const dispose = field ? observeCredentialField(field, setEntryState) : undefined;
       return () => {
-        if (timer !== undefined) win?.clearInterval(timer);
-        root?.removeEventListener("input", sync);
-        const field = tokenInput();
-        if (field) field.value = "";
-        setTokenValue("");
+        dispose?.();
+        pasteBusy.current = false;
         credentialEntryActive = false;
         refresh();
       };
     }, [showCredential]);
     async function pasteToken() {
       const field = tokenInput();
-      if (!field) { setCredentialMessage("找不到授权输入框"); return; }
-      const win = field.ownerDocument.defaultView as SteamHost | null;
-      const browser = win?.SteamClient?.Browser;
-      if (!win || typeof browser?.Paste !== "function") {
-        setCredentialMessage("请点密码框，使用 Steam 原生键盘的粘贴键"); return;
-      }
-      field.focus();
-      if (field.ownerDocument.activeElement !== field) {
-        setCredentialMessage("输入框未取得焦点，请点密码框后使用原生粘贴"); return;
-      }
-      const before = field.value;
-      try { browser.Paste(); } catch {
-        setCredentialMessage("Steam 粘贴调用失败，请使用原生键盘粘贴"); return;
-      }
-      await new Promise<void>(resolve => win.setTimeout(resolve, 350));
-      if (tokenInput() !== field || !field.isConnected) return;
-      setTokenValue(field.value);
-      setCredentialMessage(field.value !== before && field.value.trim() ? "已录入，点击验证并保存授权" :
-        "未检测到新文本，请确认游戏模式剪贴板已有内容，或使用原生键盘粘贴");
+      if (!field || pasteBusy.current || credentialBusy || updateBusy) return;
+      pasteBusy.current = true;
+      try {
+        const result = await pasteCredentialField(field, () => tokenInput() === field);
+        if (result === "closed") return;
+        const labels = {
+          ready: "已录入，点击验证并保存授权",
+          invalid: "已粘贴，但不是有效的 GitHub 只读 Token 格式",
+          empty: "没有收到粘贴内容，请点输入框后使用原生键盘粘贴",
+          focus: "输入框未取得焦点",
+          unavailable: "Steam 粘贴接口不可用，请使用原生键盘粘贴",
+        };
+        setCredentialMessage(labels[result]);
+      } finally { pasteBusy.current = false; }
     }
     async function saveCredential() {
       if (credentialBusy || updateBusy) return;
       const field = tokenInput();
       if (!field || !field.value.trim()) { setCredentialMessage("请先粘贴 GitHub 只读 Token"); return; }
       const value = field.value;
+      if (!validCredential(value)) { setCredentialMessage("令牌格式不正确"); return; }
+      const entryCrypto = field.ownerDocument.defaultView?.crypto ?? host.crypto;
       field.value = "";
-      setTokenValue("");
+      setEntryState("empty");
       credentialBusy = true; setSavingCredential(true); setCredentialMessage("正在验证仓库读取权限…");
       try {
-        const result = await importCredential(value, host.crypto, credentialBegin, credentialSave);
+        const result = await importCredential(value, entryCrypto, credentialBegin, credentialSave);
         const labels: Record<string,string> = {saved:"授权已保存，可以检查更新", format:"令牌格式不正确，请使用 github_pat_ 开头的 Fine-grained Token", auth:"GitHub 拒绝访问，请核对仓库范围和 Contents 读取权限", network:"网络连接失败，原授权未修改", crypto:"此 Steam 界面不支持安全加密，请使用旧的本地配置方式", permissions:"本地授权目录权限不正确，原授权未修改", expired:"本次授权已超时，请重新粘贴"};
         setCredentialMessage(labels[result.status] ?? "无法安全保存授权，原授权未修改");
         if (result.status === "saved") { setShowCredential(false); await updateFlow.check(); }
@@ -259,13 +252,14 @@ export default definePlugin(() => {
           {update.phase === "confirmation" && <PanelSectionRow><ButtonItem onClick={updateFlow.returnFromDialog}>已关闭确认窗口，返回更新</ButtonItem></PanelSectionRow>}
         </>}
         {update.phase === "verify" && <PanelSectionRow><ButtonItem onClick={updateFlow.recover}>安装窗口已关闭，重新检查</ButtonItem></PanelSectionRow>}
-        <PanelSectionRow><ToggleField label="配置 GitHub 只读授权" checked={showCredential} disabled={updateBusy || savingCredential} onChange={value=>{setShowCredential(value);setCredentialMessage("");}}/></PanelSectionRow>
+        <PanelSectionRow><ToggleField label="配置 GitHub 只读授权" checked={showCredential} disabled={updateBusy || savingCredential} onChange={value=>{setEntryState("empty");setShowCredential(value);setCredentialMessage("");}}/></PanelSectionRow>
         {showCredential && <>
           <PanelSectionRow><div style={{fontSize:13}}>在 GitHub 创建仅限 DeckFloat-Keyboard、Contents 只读的 Fine-grained Token。复制后在这里粘贴，不需要终端。公开仓库无需授权。</div></PanelSectionRow>
-          <PanelSectionRow><div id="df-token-entry" ref={credentialRoot} style={{width:"100%"}}>{typeof TextField === "function" ? <TextField bIsPassword={true} bShowCopyAction={false} value={tokenValue} onChange={e=>setTokenValue(e.target.value)} disabled={savingCredential}/> : <input type="password" aria-label="GitHub 只读 Token" autoComplete="off" spellCheck={false} placeholder="github_pat_…" style={{width:"100%",boxSizing:"border-box"}} value={tokenValue} onChange={e=>setTokenValue(e.target.value)} disabled={savingCredential}/>}</div></PanelSectionRow>
-          <PanelSectionRow><div style={{fontSize:13}}>授权期间临时使用 Steam 原生键盘；关闭授权设置后自动恢复九键。请点密码框后使用原生粘贴键。</div></PanelSectionRow>
+          <PanelSectionRow><input ref={credentialField} id="df-token-entry" type="text" aria-label="GitHub 只读 Token（遮挡显示）" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} maxLength={190} style={{width:"100%",boxSizing:"border-box",padding:"10px",background:"rgba(255,255,255,.08)",color:"inherit",WebkitTextSecurity:"disc"} as CSSProperties} disabled={savingCredential}/></PanelSectionRow>
+          <PanelSectionRow><div role="status" style={{fontSize:13}}>{entryState === "ready" ? "已录入有效格式的 Token" : entryState === "invalid" ? "已录入，但格式不正确" : "尚未录入 Token"}</div></PanelSectionRow>
+          <PanelSectionRow><div style={{fontSize:13}}>授权期间使用原生键盘。点击「粘贴 Token」，或点输入框后按原生粘贴。输入框用圆点遮挡显示，但为兼容 Steam 粘贴使用普通文本控件，请避免在他人面前录入。</div></PanelSectionRow>
           <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={pasteToken}>粘贴 Token</ButtonItem></PanelSectionRow>
-          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={saveCredential}>验证并保存授权</ButtonItem></PanelSectionRow>
+          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy || entryState !== "ready"} onClick={saveCredential}>验证并保存授权</ButtonItem></PanelSectionRow>
           <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={removeCredential}>移除本地授权</ButtonItem></PanelSectionRow>
         </>}
         {credentialMessage && <PanelSectionRow><div role="status">{credentialMessage}</div></PanelSectionRow>}

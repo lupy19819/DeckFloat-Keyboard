@@ -1,12 +1,13 @@
 ## 中文
 
-- 修复授权输入框跨窗口查找及粘贴无反馈问题。
-- 授权设置打开期间临时使用 Steam 原生键盘，关闭后恢复原布局；保留密码框及加密传输保护。
-- RC7 原有符号及普通输入框粘贴功能保持不变。
-- 实机兼容性仍待验证；不会自动读取或上传剪贴板。
+- 授权录入改用不受 React 控制的独立输入框，兼容 Steam 原生粘贴。
+- 输入框以圆点遮挡显示；只观察本地状态，不监听其他输入框或保存剪贴板历史。
+- 验证授权仍走 RSA-OAEP 加密，不通过明文 RPC 传输。
+- 新增静默写入、粘贴事件、beforeinput、其他输入框隔离及关闭清理测试。
+- 实际 SteamOS 粘贴仍待实机确认。
 
 ## English
 
-- Resolve the credential input in its own window and report paste outcomes.
-- Temporarily restore the native keyboard during credential entry; preserve password and encryption safeguards.
-- Retain RC7 symbol and normal paste functionality. Hardware verification pending.
+- Use an uncontrolled, visually masked credential entry with scoped native paste handling.
+- Preserve encrypted credential RPC; no clipboard monitoring outside the credential field.
+- Add browser coverage for silent native insertion, paste events, focus isolation and cleanup.

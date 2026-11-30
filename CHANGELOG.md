@@ -1,3 +1,7 @@
+## v0.1.10-m1-rc.9
+
+- Replace controlled credential TextField with a scoped, visually masked native input; test silent paste and cleanup.
+
 ## v0.1.9-m1-rc.8
 
 - Fix credential panel focus and native paste feedback; temporarily restore native keyboard during authorization.
