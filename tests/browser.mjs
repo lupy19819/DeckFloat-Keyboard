@@ -1,26 +1,23 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { compileModules } from "../scripts/build-offline.mjs";
 import { chromium } from "playwright-core";
 
 const root = new URL("../", import.meta.url);
-const server = createServer((request, response) => {
-  const path = request.url;
-  if (path === "/") {
-    response.setHeader("Content-Type", "text/html; charset=utf-8");
-    return response.end(readFileSync(new URL("prototype/mock.html", root)));
-  }
-  if (path === "/favicon.ico") { response.writeHead(204); return response.end(); }
-  if (!/^\/src\/[a-zA-Z0-9_/-]+\.(js|ts)$/.test(path) || path.includes("..")) {
-    response.writeHead(404); return response.end();
-  }
-  const code = readFileSync(new URL(path.slice(1).replace(/\.js$/, ".ts"), root), "utf8");
-  response.setHeader("Content-Type", "text/javascript; charset=utf-8");
-  response.end(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText);
-});
-await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+const html = readFileSync(new URL("prototype/mock.html", root), "utf8");
+const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
+  .replace('import { loadSettings, saveSettings, defaults } from "/src/product/settings.js";', 'const {loadSettings,saveSettings,defaults}=window.__dfRequire("src/product/settings.ts");')
+  .replace('import { createProbes } from "/src/adapters/steam/probes.js";', 'const {createProbes}=window.__dfRequire("src/adapters/steam/probes.ts");');
+const { output } = compileModules({entry:false});
+async function loadFixture(page, preserve = false) {
+  const data = preserve ? await page.evaluate(() => ({...window.localStorage.data})) : {};
+  await page.goto("about:blank");
+  await page.setContent(html.replace(/<script type="module">[\s\S]*?<\/script>/, ""));
+  await page.addScriptTag({content: `Object.defineProperty(window,'localStorage',{value:{data:${JSON.stringify(data)},getItem(k){return this.data[k]||null},setItem(k,v){this.data[k]=v}}});`});
+  await page.addScriptTag({content: output});
+  await page.addScriptTag({content: script});
+}
 const systemChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const executablePath = process.env.CHROME_PATH ?? (existsSync(systemChrome) ? systemChrome : undefined);
 let browser;
@@ -31,7 +28,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
     const exceptions = [];
     page.on("pageerror", error => exceptions.push(error.message));
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await loadFixture(page);
     await page.waitForFunction(() => window.probes);
     const panel = page.getByRole("grid");
     const move = page.getByRole("button", { name: "移动面板" });
@@ -211,7 +208,7 @@ try {
     assert.equal(await page.locator("[data-deckfloat-m0]").count(), 0);
     assert.deepEqual(exceptions, []);
     if (width === 1280) {
-      await page.reload();
+      await loadFixture(page, true);
       await page.waitForFunction(() => window.product);
       await page.evaluate(() => { window.product({ layout: "native" }, true); window.openKeyboard(); });
       const edge = name => page.locator('[data-df-edge="' + name + '"]');
@@ -233,28 +230,30 @@ try {
       await page.evaluate(() => window.openKeyboard());
       await page.locator("[data-df-native]").waitFor();
       assert.deepEqual(await panel.boundingBox(), reshaped);
-      await page.reload();
+      await loadFixture(page, true);
       await page.waitForFunction(() => window.product);
-      await page.evaluate(() => { window.product(); window.openKeyboard(); });
+      await page.evaluate(() => { window.product({}, true); window.openKeyboard(); });
       await page.locator("[data-df-native]").waitFor();
       assert.deepEqual(await panel.boundingBox(), reshaped);
       await page.evaluate(() => window.resetProduct());
       await page.waitForFunction(() => window.getProductSettings().native.width === 880);
       await page.evaluate(() => { window.productLogging = true; window.product({ layout: "t9" }); });
       const custom = page.getByLabel("DeckFloat 九键");
-      await custom.waitFor();
+      await page.locator('.df-t9:not([aria-busy])').waitFor();
       assert.equal(await page.locator("[data-df-owned-hidden]").count(), 1);
-      // New M1 edit regressions: mode switching cannot silently discard composition;
-      // punctuation resolves the displayed candidate in one native submission.
+      // Mode switching must not discard composition. In RC.3 the rail switches
+      // to spelling choices; confirm a word first, then enter punctuation.
       await custom.getByRole("button", { name: "6 MNO" }).tap();
       await page.waitForFunction(() => document.querySelector(".df-composing")?.textContent === "64");
       await custom.getByRole("button", { name: "EN", exact: true }).tap();
       assert.equal(await custom.locator('.df-keys').getAttribute('data-language'), '中');
       assert.match(await custom.locator('.df-composing').textContent(), /先选词/);
       const literalBefore = await page.evaluate(() => window.calls.length);
+      await custom.getByRole("button", { name: "你", exact: true }).tap();
+      await page.waitForFunction(() => document.querySelector("#target").value === "你");
       await custom.getByRole("button", { name: "，", exact: true }).tap();
       await page.waitForFunction(() => document.querySelector("#target").value === "你，");
-      assert.deepEqual(await page.evaluate(n => window.calls.slice(n), literalBefore), [["你，", false]]);
+      assert.deepEqual(await page.evaluate(n => window.calls.slice(n), literalBefore), [["你", false], ["，", false]]);
       await target.evaluate(el => { el.value = ""; });
       for (const symbol of ["2 ABC", "6 MNO"]) await custom.getByRole("button", { name: symbol }).tap();
       await custom.getByRole("button", { name: "你", exact: true }).tap();
@@ -268,7 +267,7 @@ try {
       await custom.getByRole("button", { name: "符", exact: true }).tap();
       await custom.getByRole("button", { name: "，", exact: true }).tap();
       await page.waitForFunction(() => document.querySelector("#target").value === "你q2，");
-      await custom.getByRole("button", { name: "中", exact: true }).tap();
+      await custom.getByRole("button", { name: "符", exact: true }).tap();
       await custom.getByRole("button", { name: "6 MNO" }).tap();
       await page.evaluate(() => { window.deferIme = true; });
       await custom.getByRole("button", { name: "你", exact: true }).tap();
@@ -278,7 +277,8 @@ try {
       await page.waitForFunction(() => !document.querySelector(".df-candidates")?.textContent.includes("你"));
       assert.equal(await page.locator("#another").inputValue(), "");
       assert.equal(await target.inputValue(), "你q2，");
-      await custom.getByRole("button", { name: "原生", exact: true }).tap();
+      await custom.getByRole("button", { name: "键盘工具", exact: true }).tap();
+      await custom.getByRole("button", { name: "原生键盘", exact: true }).tap();
       await custom.waitFor({ state: "detached" });
       await page.locator("[data-df-native]").waitFor();
       await page.evaluate(() => { window.noIme = true; window.product({ layout: "t9" }); });
@@ -294,7 +294,7 @@ try {
         document.activeElement.blur();
         window.product({ layout: "t9" });
       });
-      await custom.waitFor();
+      await page.locator('.df-t9:not([aria-busy])').waitFor();
       const before = await page.evaluate(() => window.calls.length);
       await custom.getByRole("button", { name: "123", exact: true }).tap();
       await custom.getByRole("button", { name: "3", exact: true }).tap();
@@ -318,7 +318,7 @@ try {
         window.product({ layout: "t9" });
         window.openKeyboard();
       });
-      await custom.waitFor();
+      await page.locator('.df-t9:not([aria-busy])').waitFor();
       const nav = page.locator('[id="virtual keyboard"]');
       await nav.evaluate(node => {
         node.dispatchEvent(new CustomEvent("vgp_onbuttondown", { bubbles: true, detail: { button: 19 } }));
@@ -328,13 +328,13 @@ try {
       const keyGrid = custom.locator(".df-keys");
       const tap = name => keyGrid.getByRole("button", { name, exact: true }).tap();
       const commandsBefore = await page.evaluate(() => window.imeCommands.length);
-      for (const key of ["1 分词", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV", "9 WXYZ", "清空"]) {
+      for (const key of ["1 分词", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV", "9 WXYZ", "重输"]) {
         await tap(key);
       }
       assert.deepEqual(await page.evaluate(n => window.imeCommands.slice(n).map(([, command]) => command), commandsBefore),
         [..."123456789", "clear"]);
       for (const [mode, text] of [
-        ["123", "0123456789.-+,"],
+        ["123", "0123456789.-+，。"],
         ["符", "，。？！：；、@#（）《》—"],
         ["EN", "abcdefghijklmnopqrstuvwxyz"],
       ]) {
@@ -391,7 +391,7 @@ try {
         await assertStopped();
         await target.focus();
         await page.evaluate(() => { window.product({ layout: "t9" }); if (!document.querySelector('[role="grid"]')) window.openKeyboard(); });
-        await custom.waitFor();
+        await page.locator('.df-t9:not([aria-busy])').waitFor();
       }
       await page.evaluate(() => { window.deferBack = true; });
       const deferredCount = await deleteCount();
@@ -427,11 +427,11 @@ try {
         window.product({ layout: "t9" });
         window.throwSubmit = true;
       });
-      await custom.waitFor();
+      await page.locator('.df-t9:not([aria-busy])').waitFor();
       await custom.getByRole("button", { name: "，", exact: true }).tap();
       await custom.waitFor({ state: "detached" });
       await page.evaluate(() => { window.throwSubmit = false; window.product({ layout: "t9" }); });
-      await custom.waitFor();
+      await page.locator('.df-t9:not([aria-busy])').waitFor();
       await beginHold();
       await waitDeletes(await deleteCount() + 2);
       await page.evaluate(() => window.probes.stop());
@@ -452,9 +452,5 @@ try {
     console.log(`PASS ${width}×${height} CSS px, touch + focus + Unicode guard + 50 lifecycle loops`);
   }
 } finally {
-  try {
-    if (browser) await browser.close();
-  } finally {
-    server.close();
-  }
+  if (browser) await browser.close();
 }

@@ -299,7 +299,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
           control.addEventListener("click", (event) => {
             event.preventDefault();
             event.stopPropagation();
-            if (!event.isTrusted || event.detail < 1 || used) return;
+            if (!event.isTrusted || used || (event.detail < 1 && !("pointerType" in event && event.pointerType === "touch"))) return;
             function valid() {
               const route = owner.History?.location?.pathname;
               return session?.root === root && getOwner() === owner && owner.VirtualKeyboardManager === manager &&
