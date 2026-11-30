@@ -45,6 +45,10 @@ def _valid(payload):
                     _integer(event, 1, 24), _integer(result, 0, 32))):
             return False
         length = {6: 7, 7: 7, 14: 7, 15: 7, 18: 2, 19: 3, 20: 1}.get(event, 0)
+        if event == 16 and result == 1 and len(metrics) == 1:
+            length = 1
+            if not _integer(metrics[0], 0, 1000000):
+                return False
         if len(metrics) != length or any(not _integer(value, -1000000, 1000000) for value in metrics):
             return False
         if event == 18 and not (result <= 28 and metrics[0] in (1, 2) and metrics[1] in (0, 1)):

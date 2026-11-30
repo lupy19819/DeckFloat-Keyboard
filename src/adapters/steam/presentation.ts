@@ -97,7 +97,16 @@ export function peelInPageBackdrop(root: HTMLElement, lookup: ClassLookup | unde
       stop();return;
     }
     const Observer=(win as Window & {MutationObserver:typeof MutationObserver}).MutationObserver;
-    observer=new Observer(scan);
+    observer=new Observer(records=>{
+      // Candidate updates and native key state changes must not trigger a
+      // full background scan on every keystroke.
+      if(records.some(record=>{
+        const target=record.target;
+        if(target===root||root.contains(target))return false;
+        const el=target.nodeType===1?target as Element:target.parentElement;
+        return !el?.closest('.df-t9,.df-native-edge');
+      }))scan();
+    });
     observer.observe(outer,{childList:true,subtree:true,attributes:true,attributeFilter:["class"]});
   } catch { stop();return; }
   return {before,positioner,stop,glassCount:()=>[...owned].filter(([,set])=>set.has("data-deckfloat-glass")).length};
