@@ -86,6 +86,7 @@ def main():
             dev[path.relative_to(ROOT).as_posix()] = path
     metadata = json.loads(install["plugin.json"].read_text())
     assert metadata["name"] == PLUGIN and metadata["api_version"] == 1 and metadata["flags"] == []
+    assert f'export const currentVersion = "{META["version"]}";' in (ROOT / "src/product/version.ts").read_text()
     assert "remote_binary" not in META
     assert "export { index as default };" in install["dist/index.js"].read_text()
     assert "tests/t9-browser.mjs" in dev and "prototype/mock.html" in dev and "backend/rime_probe.c" in dev

@@ -9,8 +9,8 @@ from unittest.mock import patch
 import zipfile
 from py_modules import plugin_updates as u
 
-CURRENT = '0.1.6-m1-rc.5'
-NEXT = '0.1.7-m1-rc.6'
+CURRENT = '0.1.7-m1-rc.6'
+NEXT = '0.1.8-m1-rc.7'
 
 def payload(version=NEXT, extra=None):
     out = io.BytesIO()
@@ -27,8 +27,8 @@ def release(version=NEXT, data=None):
 
 class UpdateTests(unittest.TestCase):
     def test_versions(self):
-        self.assertGreater(u.version_key('v0.1.6-m1-rc.10'), u.version_key(CURRENT))
-        self.assertGreater(u.version_key('0.1.6'), u.version_key(CURRENT))
+        self.assertGreater(u.version_key('v0.1.7-m1-rc.10'), u.version_key(CURRENT))
+        self.assertGreater(u.version_key('0.1.7'), u.version_key(CURRENT))
         self.assertIsNone(u.version_key('latest'))
         self.assertIsNone(u.candidate([release(CURRENT), release('0.1.5-m1-rc.4')], CURRENT))
         r = release(); self.assertEqual(u.candidate([r], CURRENT)['version'], NEXT)
@@ -58,3 +58,21 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(u.check()['status'], 'available')
         with patch.object(u, 'request', side_effect=OSError()), patch.object(u, 'token', return_value=''):
             self.assertEqual(u.check()['status'], 'network')
+
+    def test_pending_newest_and_stable_channel(self):
+        r=release('0.1.9-m1-rc.8'); r['assets']=[]
+        with patch.object(u, 'request', return_value=json.dumps([release(),r]).encode()), patch.object(u,'token',return_value=''):
+            result=u.check()
+            self.assertEqual(result['status'],'pending')
+            self.assertEqual(result['version'],'0.1.9-m1-rc.8')
+            self.assertNotIn('sha256',result)
+            self.assertEqual(u.prepare(NEXT,'x')['status'],'pending')
+        self.assertIsNone(u.candidate([release('0.2.0-m1-rc.1')],'0.1.7'))
+        self.assertIsNotNone(u.candidate([release('0.2.0')],'0.1.7'))
+        r=release();r['assets'][0]['digest']=123
+        self.assertIsNone(u.candidate([r],CURRENT))
+    def test_http_states(self):
+        from urllib.error import HTTPError
+        for code,headers,status in [(404,{},'auth'),(403,{'X-RateLimit-Remaining':'0'},'rate'),(429,{},'rate'),(500,{},'network')]:
+            with patch.object(u,'request',side_effect=HTTPError(u.API,code,'',headers,None)),patch.object(u,'token',return_value=''):
+                self.assertEqual(u.check()['status'],status)

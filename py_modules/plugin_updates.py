@@ -75,7 +75,7 @@ def installed_version():
     return json.loads((Path(__file__).resolve().parents[1] / 'package.json').read_text())['version']
 
 
-def candidate(releases, current):
+def release_choices(releases, current):
     current_key = version_key(current)
     if current_key is None or not isinstance(releases, list):
         raise ValueError('version')
@@ -87,25 +87,40 @@ def candidate(releases, current):
         key = version_key(version)
         if key is None or key <= current_key:
             continue
-        assets = [a for a in release.get('assets', []) if isinstance(a, dict) and a.get('name') == ASSET and a.get('state') == 'uploaded']
-        if len(assets) != 1:
+        preview = not key[3] or release.get('prerelease') is True
+        if current_key[3] and preview:
             continue
-        a = assets[0]
-        digest = a.get('digest') or ''
-        if not re.fullmatch(r'sha256:[a-f0-9]{64}', digest) or type(a.get('id')) is not int or a['id'] <= 0 or type(a.get('size')) is not int or not 0 < a['size'] <= LIMIT:
-            continue
-        choices.append((key, {'version': version.removeprefix('v'), 'asset': a['id'], 'sha256': digest[7:], 'size': a['size'], 'notes': str(release.get('body') or '')[:1500]}))
-    return max(choices, key=lambda x: x[0])[1] if choices else None
+        notes = str(release.get('body') or '')[:1500]
+        # Generated full-changelog links are not useful in the quick access menu.
+        notes = '\n'.join(line for line in notes.splitlines() if not line.startswith('**Full Changelog**:')).strip()
+        info = {'version': version.removeprefix('v'), 'notes': notes, 'preview': preview}
+        raw_assets = release.get('assets')
+        assets = [a for a in raw_assets if isinstance(a, dict) and a.get('name') == ASSET and a.get('state') == 'uploaded'] if isinstance(raw_assets, list) else []
+        if len(assets) == 1:
+            a = assets[0]
+            digest = a.get('digest')
+            if isinstance(digest, str) and re.fullmatch(r'sha256:[a-f0-9]{64}', digest) and type(a.get('id')) is int and a['id'] > 0 and type(a.get('size')) is int and 0 < a['size'] <= LIMIT:
+                info.update(asset=a['id'], sha256=digest[7:], size=a['size'])
+        choices.append((key, info))
+    return sorted(choices, key=lambda x: x[0], reverse=True)
+
+
+def candidate(releases, current):
+    return next((info for _, info in release_choices(releases, current) if 'sha256' in info), None)
 
 
 def check():
     current = installed_version()
     try:
         releases = json.loads(request(API + '/releases?per_page=100', token()))
-        result = candidate(releases, current)
-        return {'status': 'available' if result else 'current', 'current': current, **(result or {})}
+        choices = release_choices(releases, current)
+        if not choices:
+            return {'status': 'current', 'current': current}
+        result = choices[0][1]
+        return {'status': 'available' if 'sha256' in result else 'pending', 'current': current, **result}
     except urllib.error.HTTPError as e:
-        return {'status': 'auth' if e.code in (401, 403, 404) else 'network', 'current': current}
+        rate = e.code == 429 or (e.code == 403 and e.headers is not None and e.headers.get('X-RateLimit-Remaining') == '0')
+        return {'status': 'rate' if rate else 'auth' if e.code in (401, 403, 404) else 'network', 'current': current}
     except (OSError, ValueError, TypeError, KeyError):
         return {'status': 'network', 'current': current}
 
@@ -134,7 +149,9 @@ def validate_archive(path, expected):
 def prepare(version, digest):
     # Refresh metadata and bind confirmation to the exact release and hash displayed.
     offer = check()
-    if offer['status'] != 'available' or offer['version'] != version or offer['sha256'] != digest:
+    if offer['status'] != 'available':
+        return {'status': offer['status'] if offer['status'] in ('auth', 'network', 'rate', 'pending') else 'changed'}
+    if offer['version'] != version or offer['sha256'] != digest:
         return {'status': 'changed'}
     directory = os.environ.get('DECKY_PLUGIN_RUNTIME_DIR', '')
     if not directory or not Path(directory).is_absolute() or os.geteuid() == 0:
@@ -160,5 +177,9 @@ def prepare(version, digest):
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
         return {'status': 'ready', 'path': str(destination), 'sha256': digest, 'version': version}
+    except urllib.error.HTTPError as e:
+        return {'status': 'auth' if e.code in (401, 403, 404) else 'network'}
+    except (urllib.error.URLError, TimeoutError):
+        return {'status': 'network'}
     except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile, RuntimeError):
         return {'status': 'invalid'}

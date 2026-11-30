@@ -1,6 +1,7 @@
 import { callable, definePlugin, openFilePicker } from "@decky/api";
 import { ButtonItem, findModule, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
-import { requestInstall } from "./product/updates.ts";
+import { createUpdateFlow } from "./product/updates.ts";
+import { currentVersion } from "./product/version.ts";
 import type { UpdateOffer, PreparedUpdate } from "./product/updates.ts";
 import { defaults, loadSettings, saveSettings } from "./product/settings.ts";
 import type { Frame, Settings } from "./product/settings.ts";
@@ -29,12 +30,15 @@ export default definePlugin(() => {
     const fields = value as Record<string, unknown>;
     return names.every(name => typeof fields[name] === "string");
   }));
-  host[instanceKey] = controller.stop;
+  // Instance cleanup includes the loader event subscriptions.
   const exportDiagnostics = callable<[ReturnType<typeof controller.getDiagnostics>], { status: string }>("export_diagnostics");
   const runtimeInfo = callable<[string], { status: string; directory: string; start?: string }>("runtime_info");
   const runtimeInstall = callable<[string, string], { status: string }>("runtime_install");
   const updateCheck = callable<[], UpdateOffer>("update_check");
   const updatePrepare = callable<[string, string], PreparedUpdate>("update_prepare");
+  const updateFlow = createUpdateFlow(host, updateCheck, updatePrepare);
+  const stop = () => { updateFlow.stop(); controller.stop(); };
+  host[instanceKey] = stop;
   const ime: Ime = {
     open: callable("ime_open"), cancel: callable("ime_cancel"), action: callable("ime_action"), close: callable("ime_close"), purgeIdle: callable("ime_purge_idle"),
   };
@@ -77,37 +81,21 @@ export default definePlugin(() => {
     const [exportStatus, setExportStatus] = useState("");
     const [runtimeMessage, setRuntimeMessage] = useState("");
     const [runtimeBusy, setRuntimeBusy] = useState(false);
-    const [offer, setOffer] = useState<UpdateOffer | null>(null);
-    const [updateBusy, setUpdateBusy] = useState(false);
-    const [updateMessage, setUpdateMessage] = useState("");
-    async function checkUpdate() {
-      setUpdateBusy(true); setOffer(null); setUpdateMessage("正在检查更新…");
-      try {
-        const next = await updateCheck(); setOffer(next);
-        setUpdateMessage(next.status === "available" ? "发现新版本" : next.status === "current" ? "暂无可安装的新版本" : next.status === "auth" ? "私有仓库需要本地只读令牌，请参照更新说明" : "无法检查更新，请检查网络后重试");
-      } catch { setUpdateMessage("更新服务不可用"); } finally { setUpdateBusy(false); }
-    }
-    async function confirmUpdate() {
-      if (!offer?.version || !offer.sha256) return;
-      setUpdateBusy(true); setUpdateMessage("正在下载并校验…");
-      try {
-        const result = await updatePrepare(offer.version, offer.sha256);
-        if (result.status === "changed") { setOffer(null); setUpdateMessage("发布版本已变化，请重新检查"); }
-        else if (await requestInstall(host, offer, result)) { setOffer(null); setUpdateMessage("请在 Decky 确认窗口中完成安装"); }
-        else setUpdateMessage("下载校验或 Decky 安装接口不可用，当前版本未修改");
-      } catch { setUpdateMessage("更新未完成，请重试"); } finally { setUpdateBusy(false); }
-    }
+    const [showUpdateHelp, setShowUpdateHelp] = useState(false);
+    const update = useSyncExternalStore(updateFlow.subscribe, updateFlow.getSnapshot);
+    const offer = update.offer;
+    const updateBusy = ["checking", "preparing", "confirmation", "installing", "verify"].includes(update.phase);
     async function install() {
       setRuntimeBusy(true);
       try {
         const info = await runtimeInfo(chinesePack.id);
         if (info.status === "installed") {
-          setRuntimeMessage("已有运行时，可在九键布局中使用");
+          setRuntimeMessage("中文语言包已安装，可使用九宫格");
           return;
         }
         if (info.status !== "missing" || !info.start) {
-          const label = info.status === "incomplete" ? "运行时缺少必要文件，现有目录已保留" :
-            info.status === "permissions" ? "运行时缺少执行权限" : "当前环境无法安装运行时";
+          const label = info.status === "incomplete" ? "语言包文件不完整，现有目录已保留" :
+            info.status === "permissions" ? "运行时缺少执行权限" : "当前环境无法安装中文语言包";
           setRuntimeMessage(info.directory ? label + " · " + info.directory : label);
           return;
         }
@@ -119,7 +107,7 @@ export default definePlugin(() => {
         const file = await openFilePicker(0, info.start, true, true, undefined, ["gz", "tar"], false, false)
           .catch(() => undefined);
         if (!file) {
-          setRuntimeMessage("未选择运行时文件");
+          setRuntimeMessage("未选择语言包文件");
           return;
         }
         const path = file.realpath || file.path;
@@ -127,7 +115,7 @@ export default definePlugin(() => {
           setRuntimeMessage("请选择 .tar.gz 运行时归档（支持浏览器追加 .tar）");
           return;
         }
-        setRuntimeMessage("正在校验和安装离线运行时");
+        setRuntimeMessage("正在校验并安装中文语言包…");
         const result = await runtimeInstall(path, chinesePack.id);
         const messages: Record<string, string> = {
           installed: "已安装，请重新唤起九键",
@@ -147,23 +135,18 @@ export default definePlugin(() => {
     }
     const report = useSyncExternalStore(controller.subscribe, controller.getReport);
     return (
+      <>
       <PanelSection title="DeckFloat Keyboard">
-        {offer?.current && <PanelSectionRow><div>当前版本：{offer.current}</div></PanelSectionRow>}
-        <PanelSectionRow><ButtonItem disabled={updateBusy} onClick={checkUpdate}>检查更新</ButtonItem></PanelSectionRow>
-        {updateMessage && <PanelSectionRow><div>{updateMessage}</div></PanelSectionRow>}
-        {offer?.status === "available" && <>
-          <PanelSectionRow><div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>新版：{offer.version}{"\n"}{offer.notes}</div></PanelSectionRow>
-          <PanelSectionRow><ButtonItem disabled={updateBusy} onClick={confirmUpdate}>确认安装</ButtonItem></PanelSectionRow>
-        </>}
+        <PanelSectionRow><div>当前版本：{currentVersion}{currentVersion.includes("-") ? "（测试版）" : ""}</div></PanelSectionRow>
         <PanelSectionRow>
           <ToggleField label="启用 DeckFloat 键盘" checked={settings.enabled} onChange={value => change({ enabled: value })} />
         </PanelSectionRow>
         <PanelSectionRow>
-          <ToggleField label="使用中文九键" checked={settings.layout === "t9"} disabled={!settings.enabled}
+          <ToggleField label="使用中文九宫格" checked={settings.layout === "t9"} disabled={!settings.enabled}
             onChange={value => change({ layout: value ? "t9" : "native" })} />
         </PanelSectionRow>
         <PanelSectionRow>
-          <ToggleField label="编辑位置及尺寸" checked={editing} disabled={!settings.enabled} onChange={value => {
+          <ToggleField label="调整键盘位置与尺寸" checked={editing} disabled={!settings.enabled} onChange={value => {
             editing = value;
             refresh();
             rerenderSettings(count => count + 1);
@@ -172,20 +155,42 @@ export default definePlugin(() => {
         <PanelSectionRow>
           <ButtonItem onClick={() => change({ native: { ...defaults.native }, t9: { ...defaults.t9 } })}>恢复默认布局</ButtonItem>
         </PanelSectionRow>
+      </PanelSection>
+      <PanelSection title="语言与输入">
         <PanelSectionRow>
-          <div>语言方案：{packForLayout(settings.layout, settings.packId).label}</div>
+          <div>当前输入方案：{packForLayout(settings.layout, settings.packId).label}</div>
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem disabled={runtimeBusy} onClick={install}>安装离线九键运行时</ButtonItem>
+          <ButtonItem disabled={runtimeBusy} onClick={install}>从文件安装中文语言包</ButtonItem>
         </PanelSectionRow>
         {runtimeMessage && <PanelSectionRow><div>{runtimeMessage}</div></PanelSectionRow>}
         <PanelSectionRow>
-          <ToggleField label="本地词频学习" checked={settings.learning} disabled={!settings.enabled || settings.layout !== "t9"}
+          <ToggleField label="记住我的输入习惯" checked={settings.learning} disabled={!settings.enabled || settings.layout !== "t9"}
             onChange={value => change({ learning: value })} />
         </PanelSectionRow>
-        <PanelSectionRow><div>{report.product}</div></PanelSectionRow>
+      </PanelSection>
+      <PanelSection title="软件更新">
+        <PanelSectionRow><ButtonItem disabled={updateBusy} onClick={updateFlow.check}>{update.phase === "checking" ? "正在检查…" : "检查更新"}</ButtonItem></PanelSectionRow>
+        {update.message && <PanelSectionRow><div role="status" style={{fontSize: 14, lineHeight: 1.4}}>{update.message}</div></PanelSectionRow>}
+        {offer?.version && ["available", "preparing", "confirmation", "installing", "verify", "pending"].includes(update.phase) && <>
+          <PanelSectionRow><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:14,lineHeight:1.4}}>新版：{offer.version}{offer.preview ? "（测试版）" : ""}{offer.size ? " · " + Math.ceil(offer.size / 1024) + " KB" : ""}{"\n"}{offer.notes || "此版本未提供详细更新说明。"}</div></PanelSectionRow>
+          {update.phase === "available" && <>
+            <PanelSectionRow><div style={{fontSize:13}}>下载校验完成后，由 Decky 弹窗确认安装。安装过程中将重新加载插件。</div></PanelSectionRow>
+            <PanelSectionRow><ButtonItem onClick={updateFlow.install}>下载并安装</ButtonItem></PanelSectionRow>
+            <PanelSectionRow><ButtonItem onClick={updateFlow.dismiss}>暂不更新</ButtonItem></PanelSectionRow>
+          </>}
+          {update.phase === "confirmation" && <PanelSectionRow><ButtonItem onClick={updateFlow.returnFromDialog}>已关闭确认窗口，返回更新</ButtonItem></PanelSectionRow>}
+        </>}
+        {update.phase === "verify" && <PanelSectionRow><ButtonItem onClick={updateFlow.recover}>安装窗口已关闭，重新检查</ButtonItem></PanelSectionRow>}
+        <PanelSectionRow><ToggleField label="更新帮助与私有仓库授权" checked={showUpdateHelp} onChange={setShowUpdateHelp}/></PanelSectionRow>
+        {(showUpdateHelp || update.phase === "auth") && <PanelSectionRow><div style={{fontSize:13,lineHeight:1.5,overflowWrap:"anywhere"}}>
+          私有测试仓库需要一次只读授权。请在 GitHub 创建仅限 DeckFloat-Keyboard 仓库的 Fine-grained token，Contents 权限设为 Read-only。在桌面模式 Konsole 按更新说明保存至 ~/.config/deckfloat/github-token（权限 600），再返回检查。公开仓库不需要令牌。不要在键盘界面或聊天中输入令牌。<br/>说明：github.com/lupy19819/DeckFloat-Keyboard/blob/develop/docs/updates.md<br/>若安装失败，请从 GitHub Releases 下载原版本 ZIP，通过 Decky 开发者菜单的本地 ZIP 安装恢复。
+        </div></PanelSectionRow>}
+      </PanelSection>
+      <PanelSection title="高级设置">
         <PanelSectionRow><ToggleField label="内部诊断" checked={showTools} onChange={setShowTools} /></PanelSectionRow>
         {showTools && <>
+        <PanelSectionRow><div>{report.product}</div></PanelSectionRow>
         {(Object.keys(labels) as Probe[]).map((probe) => (
           <PanelSectionRow key={probe}>
             <ToggleField label={labels[probe]} checked={enabled[probe]} onChange={(value) => {
@@ -222,6 +227,7 @@ export default definePlugin(() => {
         {exportStatus && <PanelSectionRow><div>{exportStatus}</div></PanelSectionRow>}
         </>}
       </PanelSection>
+      </>
     );
   }
 
@@ -234,8 +240,8 @@ export default definePlugin(() => {
       <path d="M6 10h2m2 0h2m2 0h2m2 0h1M7 14h10" />
     </svg>,
     onDismount() {
-      controller.stop();
-      if (host[instanceKey] === controller.stop) delete host[instanceKey];
+      stop();
+      if (host[instanceKey] === stop) delete host[instanceKey];
     },
   };
 });

@@ -64,8 +64,15 @@ class Plugin:
         return await asyncio.to_thread(check)
 
     async def update_prepare(self, version, digest):
+        if self.update_lock.locked():
+            return {"status": "busy"}
         async with self.update_lock:
-            return await asyncio.to_thread(prepare, version, digest)
+            worker = asyncio.create_task(asyncio.to_thread(prepare, version, digest))
+            try:
+                return await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                await worker
+                raise
 
     async def ime_open(self, learning, owner=None, pack_id=CHINESE.id):
         return await self.ime.open(learning, owner, pack_id)

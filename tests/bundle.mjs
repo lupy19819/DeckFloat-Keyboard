@@ -5,9 +5,18 @@ const pickerCalls = [];
 const installed = [];
 const updates = [];
 let runtimeStatus = "missing";
+let updateStatus = "available";
+const version = "0.1.8-m1-rc.7", sha256 = "a".repeat(64);
+const nativeCalls = [], nativeListeners = new Map();
+let checkCount=0, prepareCount=0;
 let selected = {path: "/home/deck/Downloads/Rime.tar.gz", realpath: "/home/deck/Downloads/Rime.tar.gz"};
 globalThis.window = new EventTarget();
 Object.assign(globalThis.window, {
+  DeckyBackend: {
+    async call(...args) { nativeCalls.push(args); },
+    addEventListener(event, fn) { if (!nativeListeners.has(event)) nativeListeners.set(event,new Set()); nativeListeners.get(event).add(fn); },
+    removeEventListener(event, fn) { nativeListeners.get(event)?.delete(fn); },
+  },
   __DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit: {
     connect(version, name) {
       connected.push([version, name]);
@@ -17,6 +26,8 @@ Object.assign(globalThis.window, {
         return selected;
       }, callable(method) {
         assert.ok(["export_diagnostics", "ime_open", "ime_cancel", "ime_action", "ime_close", "runtime_info", "runtime_install", "ime_purge_idle", "update_check", "update_prepare"].includes(method));
+        if (method === "update_check") return async()=>{checkCount++;return {status:updateStatus,current:"0.1.7-m1-rc.6",version,sha256,notes:"测试更新",size:12345,preview:true}};
+        if (method === "update_prepare") return async()=>{prepareCount++;return {status:"ready",path:`/tmp/${sha256}.zip`,version,sha256}};
         if (method === "ime_purge_idle") return async () => ({status:"closed"});
         if (method === "runtime_info") return async () => ({status: runtimeStatus, start: "/home/deck", directory: "/data/t9-runtime"});
         if (method === "runtime_install") return async path => {
@@ -42,8 +53,14 @@ assert.equal(plugin.name, "DeckFloat Keyboard M0");
 assert.equal(typeof plugin.content.type, "function");
 assert.equal(typeof plugin.onDismount, "function");
 const content = plugin.content.type();
-const install = content.props.children.find(row => row?.props?.children?.props?.children === "安装离线九键运行时")
-  .props.children.props.onClick;
+function find(node, label) {
+  if (!node || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) { for (const child of node) { const match=find(child,label); if(match)return match; } return undefined; }
+  if (node.props?.children === label && typeof node.props?.onClick === "function") return node;
+  const children = node.props?.children;
+  for (const child of Array.isArray(children) ? children : [children]) { const match = find(child, label); if (match) return match; }
+}
+const install = find(content, "从文件安装中文语言包").props.onClick;
 await install();
 assert.deepEqual(pickerCalls[0], [0, "/home/deck", true, true, undefined, ["gz", "tar"], false, false]);
 assert.deepEqual(installed, [selected.realpath]);
@@ -54,19 +71,32 @@ assert.equal(installed.length, 1);
 assert.ok(updates.includes("请选择 .tar.gz 运行时归档（支持浏览器追加 .tar）"));
 selected = undefined;
 await install();
-assert.ok(updates.includes("未选择运行时文件"));
+assert.ok(updates.includes("未选择语言包文件"));
 runtimeStatus = "installed";
 await install();
 assert.equal(pickerCalls.length, 3);
-assert.ok(updates.includes("已有运行时，可在九键布局中使用"));
+assert.ok(updates.includes("中文语言包已安装，可使用九宫格"));
 runtimeStatus = "incomplete";
 await install();
 assert.equal(pickerCalls.length, 3);
-assert.ok(updates.includes("运行时缺少必要文件，现有目录已保留 · /data/t9-runtime"));
+assert.ok(updates.includes("语言包文件不完整，现有目录已保留 · /data/t9-runtime"));
+const render=()=>plugin.content.type();
+assert.match(JSON.stringify(render()),/0\.1\.7-m1-rc\.6/);
+const button = label => find(render(),label)?.props.onClick;
+await Promise.all([button("检查更新")(),button("检查更新")()]);
+assert.equal(checkCount,1); assert.match(JSON.stringify(render()),/测试更新/);
+const download=button("下载并安装");
+await Promise.all([download(),download()]);
+assert.equal(prepareCount,1); assert.equal(nativeCalls.length,1); assert.equal(button("下载并安装"),undefined);
+button("已关闭确认窗口，返回更新")();
+assert.ok(button("下载并安装")); button("暂不更新")();assert.equal(button("下载并安装"),undefined);
+updateStatus="auth"; await button("检查更新")();assert.match(JSON.stringify(render()),/Fine-grained token/);
+updateStatus="pending";await button("检查更新")();assert.match(JSON.stringify(render()),/安装包尚未准备完成/);assert.equal(button("下载并安装"),undefined);
 const replacement = factory();
 plugin.onDismount();
 assert.equal(typeof globalThis.window[Symbol.for("deckfloat.m0.active")], "function");
 replacement.onDismount();
 assert.equal(globalThis.window[Symbol.for("deckfloat.m0.active")], undefined);
+assert.ok([...nativeListeners.values()].every(x=>x.size===0));
 assert.deepEqual(connected, [[2, "DeckFloat Keyboard M0"]]);
 console.log("PASS Decky bundle load / dismount / offline install picker flow");

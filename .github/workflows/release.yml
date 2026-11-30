@@ -28,12 +28,14 @@ jobs:
           version=$(node -p "require('./package.json').version")
           cp "artifacts/v${version}/DeckFloat Keyboard M0.zip" DeckFloat.zip
           printf '%s\n' "$version" > VERSION
+          cp docs/release-notes.md RELEASE_NOTES.md
       - uses: actions/upload-artifact@v4
         with:
           name: deckfloat-release
           path: |
             DeckFloat.zip
             VERSION
+            RELEASE_NOTES.md
           if-no-files-found: error
   publish:
     needs: build
@@ -56,4 +58,4 @@ jobs:
           test "${GITHUB_REF_NAME#release/}" = "v${version}"
           args=()
           if [[ "$version" == *-* ]]; then args+=(--prerelease); fi
-          gh release create "v${version}" DeckFloat.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes --title "DeckFloat $version" "${args[@]}"
+          gh release create "v${version}" DeckFloat.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --notes-file RELEASE_NOTES.md --title "DeckFloat $version" "${args[@]}"
