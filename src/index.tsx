@@ -331,6 +331,7 @@ export default definePlugin(() => {
       <PanelSection title="悬浮外观">
         <PanelSectionRow><SliderField label="九键背景不透明度" value={settings.opacity??defaultOpacity} min={20} max={100} step={5} showValue valueSuffix="%" onChange={value=>change({opacity:value})}/></PanelSectionRow>
         <PanelSectionRow><ToggleField label="自动避让左右侧栏" checked={settings.autoAvoid!==false} onChange={value=>change({autoAvoid:value})}/></PanelSectionRow>
+        <PanelSectionRow><ToggleField label="点击输入框自动唤起键盘" description="补充 Steam 界面和插件的普通文本框；游戏内部仍由游戏或快捷键唤起" checked={settings.autoOpen!==false} onChange={value=>change({autoOpen:value})}/></PanelSectionRow>
       </PanelSection>
       <PanelSection title="语言与输入">
         <PanelSectionRow><div>Steam 原生语言 · 系统内置</div></PanelSectionRow>

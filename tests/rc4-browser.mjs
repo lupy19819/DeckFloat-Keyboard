@@ -287,7 +287,59 @@ try {
  await page.waitForFunction(()=>!Array.from(document.head.querySelectorAll('style')).some(s=>s.textContent.includes('[data-df-closing-native]')));
  await page.evaluate(()=>{window.openKeyboard();});
  await page.locator('.df-t9:not([aria-busy])').waitFor();
+ await page.evaluate(()=>{window.closeKeyboard({retain:true});});
+ // RC20: real pointer taps, native-first behavior and cancellation.
+ await page.evaluate(()=>{
+   window.autoWakeCount=0;
+   window.owner.VirtualKeyboardManager.SetVirtualKeyboardVisible=()=>{
+     window.autoWakeCount++;
+     const field=document.activeElement;
+     window.openKeyboard();field.focus();window.event('focus');
+   };
+   window.owner.History.location.pathname='/library';
+   window.product({layout:'t9',autoOpen:true});
+   const wrap=document.createElement('div');wrap.id='wakeFixture';
+   wrap.style.cssText='position:fixed;left:10px;top:70px;width:240px;z-index:5000;background:#333';
+   wrap.innerHTML='<input id="wakeText" style="display:block"><textarea id="wakeArea" style="display:block"></textarea><input id="wakePass" type="password" style="display:block"><input id="wakeRead" readonly style="display:block"><input id="wakeMasked" style="-webkit-text-security:disc;display:block"><input id="wakeNone" inputmode="none" style="display:block">';
+   document.body.append(wrap);
+ });
+ const wakeCount=()=>page.evaluate(()=>window.autoWakeCount);
+ await page.locator('#wakeText').focus();
+ await page.waitForTimeout(150);assert.equal(await wakeCount(),0);
+ await page.locator('#wakeText').evaluate(el=>el.click());
+ await page.waitForTimeout(150);assert.equal(await wakeCount(),0);
+ for(const id of ['wakePass','wakeRead','wakeMasked','wakeNone']){
+   await page.locator('#'+id).tap();await page.waitForTimeout(150);assert.equal(await wakeCount(),0,id);
+ }
+ await page.locator('#wakeText').tap();
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ assert.equal(await wakeCount(),1);
+ await page.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await page.getByRole('button',{name:'你',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('#wakeText').value==='你');
+ await page.locator('#wakeArea').tap();await page.waitForTimeout(150);
+ assert.equal(await wakeCount(),1);
+ await page.evaluate(()=>window.closeKeyboard());
+ await page.waitForTimeout(150);assert.equal(await wakeCount(),1);
+ await page.locator('#wakeArea').tap();await page.locator('.df-t9:not([aria-busy])').waitFor();
+ assert.equal(await wakeCount(),2);
+ await page.evaluate(()=>window.closeKeyboard());
+ // A real native request during the click wins and prevents a duplicate.
+ await page.evaluate(()=>document.querySelector('#wakeText').addEventListener('click',()=>window.openKeyboard(),{once:true}));
+ await page.locator('#wakeText').tap();await page.locator('.df-t9:not([aria-busy])').waitFor();
+ await page.waitForTimeout(150);assert.equal(await wakeCount(),2);
+ await page.evaluate(()=>window.closeKeyboard());
+ // Explicit dismiss between the tap and timer must not reopen.
+ await page.evaluate(()=>document.querySelector('#wakeText').addEventListener('click',()=>window.event('close'),{once:true}));
+ await page.locator('#wakeText').tap();await page.waitForTimeout(180);assert.equal(await wakeCount(),2);
+ await page.evaluate(()=>window.product({autoOpen:false}));
+ await page.locator('#wakeText').tap();await page.waitForTimeout(150);assert.equal(await wakeCount(),2);
+ await page.evaluate(()=>{window.product({autoOpen:true});window.owner.History.location.pathname='/keyboard';});
+ await page.locator('#wakeText').tap();await page.waitForTimeout(150);assert.equal(await wakeCount(),2);
+ await page.evaluate(()=>{window.owner.History.location.pathname='/library';document.querySelector('#wakeFixture').remove();window.openKeyboard();});
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
  await page.evaluate(()=>{window.closeKeyboard({retain:true});window.probes.stop();});
+ console.log('PASS RC20 trusted click auto wake, native priority, dismissal, sensitive fields, disable and game route guard');
  assert.equal(await page.locator('[data-df-closing-native]').count(),0);
  assert.equal(await page.locator('#layer [role=grid]').evaluate(el=>getComputedStyle(el).visibility),'visible');
  console.log('PASS RC17 close frames, same-grid reopen, intentional native fallback, DOM removal and unload cleanup');

@@ -106,3 +106,5 @@ test("RC19 opacity defaults, old default migration, custom preservation and alph
  saveSettings(storage,{...migrated,opacity:55});
  assert.equal(loadSettings(storage).opacity,55);
 });
+
+test("RC20 auto-open defaults on and preserves explicit opt-out",async()=>{const {defaults,loadSettings,saveSettings}=await import("../src/product/settings.ts");let raw="";const storage={getItem:()=>raw,setItem:(_k:string,v:string)=>{raw=v}};assert.equal(loadSettings(storage).autoOpen,true);raw=JSON.stringify({version:1,layout:"t9"});assert.equal(loadSettings(storage).autoOpen,true);saveSettings(storage,{...defaults,autoOpen:false});assert.equal(loadSettings(storage).autoOpen,false);});

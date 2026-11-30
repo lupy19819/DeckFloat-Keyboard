@@ -2,7 +2,7 @@ import { mountProduct } from "../../product/panel.ts";
 import type { Product } from "../../product/panel.ts";
 import type { CompositionSession } from "../../product/composition.ts";
 import { bindTarget } from "../../product/target.ts";
-import { openMenu } from "./sidebars.ts";
+import { openMenu, insideMenu } from "./sidebars.ts";
 import { keyboardRoot, nonSecretTarget, submitSample } from "./contract.ts";
 import type { Owner, SteamHost } from "./contract.ts";
 import { createLog, rectNumbers } from "../../diagnostics/log.ts";
@@ -34,6 +34,9 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
   let session: ReturnType<typeof startSession> | undefined;
   let retained: {state:CompositionSession;owner:Owner;app:number|undefined;menu:number|undefined;timer:number;closed:boolean}|undefined;
   const handoffMs=900;
+  let wakeEpoch=0;
+  const wakeTimers=new Set<number>();
+  function cancelAutoOpen() { wakeEpoch++; for(const timer of wakeTimers)host.clearTimeout(timer);wakeTimers.clear(); }
   const closing=new Map<HTMLElement,{owner:Owner;manager:Owner['VirtualKeyboardManager'];stop:()=>void}>();
   const observers = new Map<Document, { observer: MutationObserver; lifetime: AbortController }>();
   type ObserverWindow = Window & { MutationObserver: typeof MutationObserver };
@@ -271,11 +274,78 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     return previous.stop(warm,transfer);
   }
 
+  // Supplemental wake-up for ordinary editable Steam UI fields. The game
+  // surface has no DOM input target and must never be guessed from a tap.
+  function observeAutoOpen(doc:Document,signal:AbortSignal) {
+    let press:{field:HTMLInputElement|HTMLTextAreaElement;id:number;x:number;y:number;epoch:number;owner:Owner}|undefined;
+    let released:typeof press;
+    function allowed(field:Element|null):field is HTMLInputElement|HTMLTextAreaElement {
+      if(!nonSecretTarget(field)||field.ownerDocument!==doc||!field.isConnected)return false;
+      if(field.closest('[inert],[aria-disabled="true"],[id="virtual keyboard"],.df-t9,.df-native-edge'))return false;
+      if(field.matches('[inputmode="none"],#df-token-entry,[autocomplete="current-password"],[autocomplete="new-password"],[autocomplete="one-time-code"]'))return false;
+      const css=doc.defaultView?.getComputedStyle(field);
+      return !!css&&css.visibility==="visible"&&css.display!=="none"&&
+        !["disc","circle","square"].includes(css.getPropertyValue("-webkit-text-security"))&&field.getClientRects().length>0;
+    }
+    function activeOwner(field:Element) {
+      if(stopped||signal.aborted||nativeSuspended||parked.has(doc)||!product?.settings.enabled||
+        product.settings.autoOpen===false||options.geometry||options.unicode)return;
+      const owner=getOwner();
+      if(!owner||owner.BrowserWindow?.document!==doc)return;
+      if(["/keyboard","/gameapiosk"].includes(owner.History?.location?.pathname??""))return;
+      const menu=openMenu(host,owner);
+      if(menu!==0&&(!(menu===1||menu===2)||!insideMenu(doc,field,menu)))return;
+      const manager=owner.VirtualKeyboardManager;
+      if(manager?.IsShowingVirtualKeyboard?.Value!==false||typeof manager.SetVirtualKeyboardVisible!=="function")return;
+      return owner;
+    }
+    function fieldAt(event:Event) {
+      return event.composedPath().find(node=>node&&typeof (node as Element).matches==="function"&&nonSecretTarget(node as Element)) as HTMLInputElement|HTMLTextAreaElement|undefined;
+    }
+    doc.addEventListener("pointerdown",event=>{
+      press=undefined;released=undefined;
+      if(!event.isTrusted||!event.isPrimary||event.button!==0)return;
+      const field=fieldAt(event);
+      if(!field||!allowed(field))return;
+      const owner=activeOwner(field);
+      if(!owner)return;
+      press={field,id:event.pointerId,x:event.clientX,y:event.clientY,epoch:wakeEpoch,owner};
+    },{signal,capture:true});
+    doc.addEventListener("pointercancel",()=>{press=undefined;released=undefined;},{signal,capture:true});
+    doc.addEventListener("pointerup",event=>{
+      const start=press;press=undefined;released=undefined;
+      if(!start||!event.isTrusted||start.id!==event.pointerId||fieldAt(event)!==start.field||
+        Math.hypot(event.clientX-start.x,event.clientY-start.y)>12)return;
+      released=start;
+    },{signal,capture:true});
+    doc.addEventListener("click",event=>{
+      const tap=released;released=undefined;
+      if(!tap||!event.isTrusted||fieldAt(event)!==tap.field||tap.epoch!==wakeEpoch)return;
+      // Let native handlers and focus settle first. Any native open/dismiss
+      // notification invalidates this single request. Never retry on focus.
+      cancelAutoOpen();
+      const epoch=wakeEpoch,manager=tap.owner.VirtualKeyboardManager;
+      const timer=host.setTimeout(()=>{
+        wakeTimers.delete(timer);
+        try {
+          if(epoch!==wakeEpoch||!allowed(tap.field)||!doc.hasFocus()||doc.activeElement!==tap.field||
+            activeOwner(tap.field)!==tap.owner||tap.owner.VirtualKeyboardManager!==manager)return;
+          manager?.SetVirtualKeyboardVisible?.();
+          fastMount(doc);
+        }catch{/* Unknown Steam interface: preserve native/manual behavior. */}
+      },100);
+      wakeTimers.add(timer);
+    },{signal,capture:true});
+    signal.addEventListener("abort",cancelAutoOpen,{once:true});
+  }
+
   function observeDocument(doc: Document, signal: AbortSignal) {
+    observeAutoOpen(doc,signal);
     const win = doc.defaultView;
     const park = () => {
       if (parked.has(doc)) return;
       parked.add(doc);
+      cancelAutoOpen();
       log.record(current(), "power", 3);
       if (session?.root.ownerDocument === doc) endSession(7);
       sweepClosing();
@@ -487,6 +557,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
   }
 
   function disconnect() {
+    cancelAutoOpen();
     sweepClosing(undefined,true);
     if (pending !== undefined) host.clearTimeout(pending);
     pending = undefined;
@@ -507,6 +578,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     const ui = host.SteamClient?.UI;
     const note = (event: "focus" | "request" | "window", result: number) => () => {
       log.record(current(), event, result);
+      if(event==="request")cancelAutoOpen();
       if(event==="request"&&result===3&&retained&&!transitionEvidence(retained.owner,retained.menu)) dropRetained(true);
       if (event === "request" && (result === 1 || result === 2) && fastMount()) return;
       invalidate();
@@ -514,6 +586,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     const register = [
       () => host.SteamClient?.System?.RegisterForOnSuspendRequest?.(() => {
         nativeSuspended = true;
+        cancelAutoOpen();
         sweepClosing(undefined,true);
         dropRetained();
         purgeIdle();
@@ -586,7 +659,8 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
         previous.settings.learning===nextProduct.settings.learning&&previous.editing===nextProduct.editing&&
         JSON.stringify(previous.settings.native)===JSON.stringify(nextProduct.settings.native)&&JSON.stringify(previous.settings.t9)===JSON.stringify(nextProduct.settings.t9)&&
         (['geometry','routing','unicode','presentation','logging'] as const).every(k=>Boolean(options[k])===Boolean(next[k]))&&
-        (previous.settings.opacity!==nextProduct.settings.opacity||previous.settings.autoAvoid!==nextProduct.settings.autoAvoid));
+        (previous.settings.opacity!==nextProduct.settings.opacity||previous.settings.autoAvoid!==nextProduct.settings.autoAvoid||previous.settings.autoOpen!==nextProduct.settings.autoOpen));
+      cancelAutoOpen();
       options = next;
       product = nextProduct;
       if(appearanceOnly&&session) { session.appearance(nextProduct!.settings); return; }

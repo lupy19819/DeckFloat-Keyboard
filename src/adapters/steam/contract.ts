@@ -11,6 +11,7 @@ export type Manager = {
   IsVirtualKeyboardModal?: { Value?: boolean };
   m_ActiveElementProps?: { onTextEntered?: unknown };
   HandleVirtualKeyDown?(text: string, shift: boolean): void;
+  SetVirtualKeyboardVisible?(): void;
   m_currentVirtualKeyboardRef?: object | null;
   OnActiveElementChanged?: { Register?(callback: () => void): { Unregister(): void } };
   IsShowingVirtualKeyboard?: { Value?: boolean; Subscribe?(callback: (open: boolean) => void): { Unsubscribe(): void } };
