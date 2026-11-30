@@ -52,6 +52,12 @@ try {
  assert.equal(await custom.evaluate(el=>getComputedStyle(el).opacity),'1');
  await custom.getByRole('button',{name:'6 MNO',exact:true}).tap();
  await page.waitForFunction(()=>document.querySelector('.df-composing')?.textContent==='64');
+ const appearanceOpens=await page.evaluate(()=>window.openCount);
+ await page.evaluate(()=>window.product({opacity:35}));
+ assert.equal(await custom.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(37, 42, 50, 0.35)');
+ assert.equal(await custom.locator('.df-composing').textContent(),'64');
+ assert.equal(await page.evaluate(()=>window.openCount),appearanceOpens);
+ await page.evaluate(()=>window.product({opacity:55}));
  await page.locator('#another').focus();
  await custom.getByRole('button',{name:'你',exact:true}).tap();
  await page.waitForFunction(()=>document.querySelector('#another').value==='你');
@@ -123,11 +129,12 @@ try {
  await page.waitForFunction(()=>document.querySelector('.df-composing')?.textContent==='64');
  const parkOpens=await page.evaluate(()=>window.openCount);
  const parkCloses=await page.evaluate(()=>window.closedTokens.length);
- await page.evaluate(()=>{window.owner.MenuStore.GetOpenSideMenu=()=>2;window.closeKeyboard({dismiss:false});});
+ await page.evaluate(()=>{window.closeKeyboard({dismiss:false});});
  await page.locator('.df-t9').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>window.closedTokens.length),parkCloses);
  await page.waitForTimeout(150);
  await page.evaluate(()=>{
+   window.owner.MenuStore.GetOpenSideMenu=()=>2;
    const menu=document.createElement('section');menu.id='QuickAccess-Menu';menu.style.cssText='position:fixed;right:0;top:0;width:280px;height:100%;z-index:5000';menu.innerHTML='<input id="parkTarget">';document.body.append(menu);
    window.openKeyboard();document.querySelector('#parkTarget').focus();window.event('focus');
  });

@@ -89,11 +89,11 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
   function parkComposition(reason:number,closed=false) {
     const old=session;
     if(!old) return;
-    const app=old.owner.MainRunningAppID,menu=old.menuAtMount;
+    const app=old.appAtMount,menu=old.lastMenu();
     const carry=endSession(reason,true);
     if(!carry) return;
     dropRetained();
-    const timer=host.setTimeout(()=>dropRetained(closed),handoffMs);
+    const timer=host.setTimeout(()=>{dropRetained(closed);schedule();},handoffMs);
     retained={state:carry,owner:old.owner,app,menu,timer,closed};
   }
 
@@ -154,7 +154,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       const root = open && doc ? keyboardRoot(doc) : undefined;
       let transfer:CompositionSession|undefined;
       if (session && (!root || session.root !== root || session.owner !== owner ||
-        session.manager !== owner?.VirtualKeyboardManager)) {
+        session.manager !== owner?.VirtualKeyboardManager || (owner&&!compatibleApp(session.appAtMount,owner)))) {
         const transient = !nativeSuspended && session.root.isConnected && isOpen(session.owner) &&
           (!owner || (owner === session.owner && !root && session.manager === owner.VirtualKeyboardManager));
         if (transient) {
@@ -170,16 +170,16 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
         // eligible destination. Never retain composition across explicit close,
         // suspend, unknown targets, or a different running game.
         const eligible=!!(owner&&root&&product?.settings.layout==="t9"&&!rejected.has(root)&&
-          !nativeSuspended&&compatibleApp(session.owner.MainRunningAppID,owner)&&
+          !nativeSuspended&&compatibleApp(session.appAtMount,owner)&&
           bindTarget(host,owner,root).read());
         const reason=session.owner !== owner ? 2 : !open ? 1 : root ? 3 : 4;
         if(eligible) transfer=endSession(reason,true);
         else if(!nativeSuspended&&product?.settings.layout==="t9"&&
-          (!owner||compatibleApp(session.owner.MainRunningAppID,owner))&&
-          (isOpen(session.owner)||transitionEvidence(session.owner,session.menuAtMount))) parkComposition(reason,!isOpen(session.owner));
+          (!owner||compatibleApp(session.appAtMount,owner))&&
+          (isOpen(session.owner)||transitionEvidence(session.owner,session.lastMenu()))) parkComposition(reason,!isOpen(session.owner));
         else endSession(reason);
-      } else transientUntil = 0;
-      if(retained && (nativeSuspended||product?.settings.layout!=="t9"||(owner&&!compatibleApp(retained.app,owner)))) dropRetained();
+      } else { transientUntil = 0; session?.observeMenu(); }
+      if(retained && (!retained.state.live||nativeSuspended||product?.settings.layout!=="t9"||(owner&&!compatibleApp(retained.app,owner)))) dropRetained();
       if (owner && root && !session && !rejected.has(root)) {
         if(retained) {
           const binding=bindTarget(host,owner,root);
@@ -250,7 +250,8 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     const doc = root.ownerDocument;
     const win = doc.defaultView!;
     const manager = owner.VirtualKeyboardManager;
-    const menuAtMount=openMenu(host,owner);
+    let stableMenu=openMenu(host,owner);
+    const appAtMount=owner.MainRunningAppID;
     const lifetime = new AbortController();
     const { signal } = lifetime;
     const cleanup: Array<() => void> = [() => lifetime.abort()];
@@ -321,7 +322,9 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
           if (session?.number === number) {
             // A visibility loss can precede the destination CEF window. Park
             // briefly only if the menu or owner actually changed.
-            if(product?.settings.layout==="t9"&&transitionEvidence(owner,menuAtMount)) parkComposition(1,true);
+            // Visibility can flip before the focus/menu signal. Retain a ready
+            // engine briefly; explicit dismissal or expiry clears it.
+            if(product?.settings.layout==="t9") parkComposition(1,true);
             else endSession(1);
           }
         }
@@ -428,7 +431,9 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       }
       return carry;
     }
-    return { root, owner, manager, menuAtMount, disarm, number, stop: releaseAll };
+    return { root, owner, manager, appAtMount, lastMenu:()=>stableMenu,
+      observeMenu:()=>{const next=openMenu(host,owner);if(next!==undefined&&bindTarget(host,owner,root).read()) stableMenu=next;},
+      appearance:(settings:Product['settings'])=>mounted?.appearance(settings),disarm, number, stop: releaseAll };
   }
 
   function purgeIdle() {
@@ -527,8 +532,16 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
           });
         }
       }
+      const previous=product;
+      const appearanceOnly=!!(session&&previous&&nextProduct&&previous.settings.enabled&&nextProduct.settings.enabled&&
+        previous.settings.layout===nextProduct.settings.layout&&previous.settings.packId===nextProduct.settings.packId&&
+        previous.settings.learning===nextProduct.settings.learning&&previous.editing===nextProduct.editing&&
+        JSON.stringify(previous.settings.native)===JSON.stringify(nextProduct.settings.native)&&JSON.stringify(previous.settings.t9)===JSON.stringify(nextProduct.settings.t9)&&
+        (['geometry','routing','unicode','presentation','logging'] as const).every(k=>Boolean(options[k])===Boolean(next[k]))&&
+        (previous.settings.opacity!==nextProduct.settings.opacity||previous.settings.autoAvoid!==nextProduct.settings.autoAvoid));
       options = next;
       product = nextProduct;
+      if(appearanceOnly&&session) { session.appearance(nextProduct!.settings); return; }
       rejected = new WeakSet();
       dropRetained();
       endSession(5);

@@ -133,6 +133,8 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   let restoreBackdrop:(()=>void)|undefined;
   let custom = false;
   let captureMode: (()=>void)|undefined;
+  let appearanceSettings=product.settings;
+  function appearance(settings:Settings) { appearanceSettings=settings; const alpha=Math.max(.2,Math.min(1,(settings.opacity??55)/100)); shell.style.setProperty('--df-alpha',String(alpha)); shell.style.setProperty('--df-key-alpha',String(alpha===1?1:alpha*.65)); }
   let recheck: (() => void) | undefined;
 
   function observeStop(work: ReturnType<Ime["close"]>) {
@@ -179,7 +181,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   // A notification alone is not proof that the text recipient changed.
   function invalidate() { recheck?.(); }
 
-  if (!nav) return { release, invalidate, handoff };
+  if (!nav) return { release, invalidate, handoff, appearance };
   const pack = packForLayout(product.settings.layout, product.settings.packId);
   const native = pack.engine === "steam";
   style.textContent = styles;
@@ -187,10 +189,8 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     Object.assign(shell.style, { left: box.left + "px", top: box.top + "px",
       width: box.width + "px", height: box.height + "px" });
   const parent = root.parentElement!;
-  const obstacles = product.settings.autoAvoid === false ? undefined : () => measureSidebars(host,owner,doc,lookup);
-  const alpha=Math.max(.2,Math.min(1,(product.settings.opacity??55)/100));
-  shell.style.setProperty('--df-alpha',String(alpha));
-  shell.style.setProperty('--df-key-alpha',String(alpha===1?1:alpha*.65));
+  const obstacles = () => appearanceSettings.autoAvoid===false?[]:measureSidebars(host,owner,doc,lookup);
+  appearance(product.settings);
 
   function scheduleAudit(panel: HTMLElement, selector: string, kind: number) {
     if (stopped || auditFrame !== undefined) return;
@@ -235,7 +235,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           if (product.editing) setShellBox(box);
         }, report: product.save, fail: () => fallback("nativeSize"), signal,
         settled: () => scheduleAudit(root, "[data-key][data-key-row][data-key-col]", 1),
-      })) return { release, invalidate, handoff };
+      })) return { release, invalidate, handoff, appearance };
       if (!product.editing) {
         const selector = "[data-key][data-key-row][data-key-col]";
         const auditNative = () => scheduleAudit(root, selector, 1);
@@ -249,7 +249,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       const target = bindTarget(host, owner, root);
       if (!owner.VirtualKeyboardManager?.HandleVirtualKeyDown) {
         fallback("bridge");
-        return { release, invalidate, handoff };
+        return { release, invalidate, handoff, appearance };
       }
 
       let activeTarget: ReturnType<typeof target.read>;
@@ -342,7 +342,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
             shared.context = result.context;
             shared.notice = shared.pendingText ? "待确认："+shared.pendingText : result.notice;
           }
-        }).catch(() => { if(shared.live) shared.fail?.(rejectedCommit ? "submit" : "input"); })
+        }).catch(() => { if(shared.live) { if(shared.fail) shared.fail(rejectedCommit ? "submit" : "input"); else void shared.close()?.catch(()=>{}); } })
           .finally(() => {
             shared.pending--;
             shared.notify?.();
@@ -416,7 +416,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       loading.append(message, nativeButton);
       if (doc.documentElement.clientWidth < 300 || doc.documentElement.clientHeight < 272) {
         fallback("viewport");
-        return { release, invalidate, handoff };
+        return { release, invalidate, handoff, appearance };
       }
       shell.className = "df-t9";
       shell.setAttribute("aria-label", "DeckFloat 九键");
@@ -427,12 +427,12 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       if (!bindGeometry({ panel: shell, controls: edges, frame: product.settings.t9,
         minimum: { width: 300, height: 272 }, obstacles, resize: setShellBox, report: product.save,
         fail: () => fallback("customSize"), signal, settled: () => { if (custom) auditCustom(); },
-      })) return { release, invalidate, handoff };
+      })) return { release, invalidate, handoff, appearance };
 
       const rect = shell.getBoundingClientRect();
       if (!shell.contains(doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
         fallback("customHit");
-        return { release, invalidate, handoff };
+        return { release, invalidate, handoff, appearance };
       }
       root.setAttribute("data-df-owned-hidden", "");
       shell.setAttribute("aria-busy", "true");
@@ -449,5 +449,5 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     throw new Error("product mount failed");
   }
 
-  return { release, invalidate, handoff };
+  return { release, invalidate, handoff, appearance };
 }

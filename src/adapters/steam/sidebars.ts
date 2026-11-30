@@ -49,7 +49,7 @@ export function measureSidebars(host:SteamHost,owner:Owner,doc:Document,lookup?:
         const style=win.getComputedStyle(el),r=el.getBoundingClientRect();
         if(style.visibility!=="visible"||style.display==="none"||r.width<40||r.height<40) continue;
         const left=Math.max(0,r.left),top=Math.max(0,r.top),right=Math.min(w,r.right),bottom=Math.min(h,r.bottom);
-        if(right<=left||bottom<=top) continue;
+        if(right<=left||bottom<=top||right-left>=w-2) continue;
         if(menu===2 ? w-right>12 : left>12) continue;
         result.push({left,top,width:right-left,height:bottom-top});
       }
