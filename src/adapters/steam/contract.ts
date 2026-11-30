@@ -48,7 +48,7 @@ export function keyboardRoot(document: Document): HTMLElement | undefined {
     root.offsetWidth > 0 &&
     root.offsetHeight > 0 &&
     (document.defaultView?.getComputedStyle(root).visibility === "visible" ||
-      root.hasAttribute("data-df-owned-hidden"))
+      root.hasAttribute("data-df-owned-hidden") || root.hasAttribute("data-df-closing-native"))
   ) return root;
 }
 

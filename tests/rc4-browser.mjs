@@ -242,6 +242,44 @@ try {
  assert.equal((await qam.boundingBox()).height,220);
  await page.evaluate(()=>{document.querySelector('#qamHost').remove();document.documentElement.style.removeProperty('--basicui-header-height');window.owner.MenuStore.GetOpenSideMenu=()=>0;});
  console.log('PASS RC16 QAM host height, preserved width and transform, input, avoidance and rollback');
- await page.evaluate(()=>window.probes.stop());assert.deepEqual(errors,[]);
+ // RC17: visibility flips before React unmounts. Sample rendered visibility
+ // at every animation frame, rather than merely checking the final DOM.
+ await page.evaluate(()=>window.openKeyboard());
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ const closingSample=await page.evaluate(async()=>{
+   const grid=document.querySelector('#layer [role=grid]');
+   window.closeKeyboard({retain:true});
+   const frames=[];
+   for(let i=0;i<12;i++)await new Promise(resolve=>requestAnimationFrame(()=>{
+     frames.push({native:getComputedStyle(grid).visibility,child:getComputedStyle(grid.querySelector('button')).visibility,custom:!!document.querySelector('.df-t9')});resolve();
+   }));
+   return frames;
+ });
+ assert.ok(closingSample.every(f=>f.native==='hidden'&&f.child==='hidden'&&!f.custom),JSON.stringify(closingSample));
+ assert.equal(await page.locator('[data-df-closing-native]').count(),1);
+ // Reopen the very same DOM grid, with no React replacement, then intentionally
+ // return to the native keyboard: guard cannot block the new session/fallback.
+ await page.evaluate(()=>{
+   window.owner.VirtualKeyboardManager.IsShowingVirtualKeyboard.Value=true;
+   document.querySelector('#target').focus();window.event('visible',true);window.event('open');
+ });
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ assert.equal(await page.locator('[data-df-closing-native]').count(),0);
+ await page.getByRole('button',{name:'键盘工具',exact:true}).tap();
+ await page.getByRole('button',{name:'原生键盘',exact:true}).tap();
+ await page.locator('.df-t9').waitFor({state:'detached'});
+ assert.equal(await page.locator('#layer [role=grid]').evaluate(el=>getComputedStyle(el).visibility),'visible');
+ // On actual removal, no marker or stylesheet can accumulate.
+ await page.evaluate(()=>{window.closeKeyboard();window.product({layout:'t9'});window.openKeyboard();});
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ await page.evaluate(()=>{window.closeKeyboard({retain:true});document.querySelector('#layer').replaceChildren();});
+ await page.waitForFunction(()=>!Array.from(document.head.querySelectorAll('style')).some(s=>s.textContent.includes('[data-df-closing-native]')));
+ await page.evaluate(()=>{window.openKeyboard();});
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ await page.evaluate(()=>{window.closeKeyboard({retain:true});window.probes.stop();});
+ assert.equal(await page.locator('[data-df-closing-native]').count(),0);
+ assert.equal(await page.locator('#layer [role=grid]').evaluate(el=>getComputedStyle(el).visibility),'visible');
+ console.log('PASS RC17 close frames, same-grid reopen, intentional native fallback, DOM removal and unload cleanup');
+ assert.deepEqual(errors,[]);
  console.log('PASS RC4 pre-paint recognition, deferred start, user fallback, timeout, late reply, missing runtime');
 }finally{await browser.close()}

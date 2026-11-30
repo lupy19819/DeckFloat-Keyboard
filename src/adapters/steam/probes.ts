@@ -34,6 +34,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
   let session: ReturnType<typeof startSession> | undefined;
   let retained: {state:CompositionSession;owner:Owner;app:number|undefined;menu:number|undefined;timer:number;closed:boolean}|undefined;
   const handoffMs=900;
+  const closing=new Map<HTMLElement,{owner:Owner;manager:Owner['VirtualKeyboardManager'];stop:()=>void}>();
   const observers = new Map<Document, { observer: MutationObserver; lifetime: AbortController }>();
   type ObserverWindow = Window & { MutationObserver: typeof MutationObserver };
   const subscribers = new Set<() => void>();
@@ -97,6 +98,44 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     retained={state:carry,owner:old.owner,app,menu,timer,closed};
   }
 
+  // Steam can report IsShowing=false before React removes the grid. The
+  // custom view is gone immediately, but revealing its native replacement
+  // at that point would paint the original keyboard for a frame.
+  function guardClosing(root:HTMLElement,owner:Owner) {
+    if(!root.isConnected||!root.hasAttribute("data-df-owned-hidden")||closing.has(root))return;
+    const doc=root.ownerDocument,manager=owner.VirtualKeyboardManager;
+    if(!doc.head||!manager)return;
+    const style=doc.createElement("style");
+    style.textContent="[data-df-closing-native], [data-df-closing-native] * { visibility:hidden!important; pointer-events:none!important; }";
+    let subscription:ReturnType<NonNullable<NonNullable<typeof manager.IsShowingVirtualKeyboard>["Subscribe"]>>|undefined;
+    const stop=()=>{
+      closing.delete(root);
+      root.removeAttribute("data-df-closing-native");style.remove();
+      try{subscription?.Unsubscribe();}catch{/* stale CEF manager */}
+    };
+    try {
+      root.setAttribute("data-df-closing-native","");
+      doc.head.append(style);
+      closing.set(root,{owner,manager,stop});
+      subscription=manager.IsShowingVirtualKeyboard?.Subscribe?.(open=>{
+        if(open&&!stopped) {
+          // Reconcile synchronously on a reused grid. No intermediate paint
+          // between the closing guard and a new custom session.
+          try{reconcile();}catch{stop();}
+        } else schedule();
+      });
+    }catch{stop();}
+  }
+  function sweepClosing(documents?:Set<Document>,force=false) {
+    for(const [root,guard] of closing) {
+      try {
+        if(force||!root.isConnected||parked.has(root.ownerDocument)||
+          (documents&&!documents.has(root.ownerDocument))||
+          guard.manager!==guard.owner.VirtualKeyboardManager||isOpen(guard.owner))guard.stop();
+      }catch{guard.stop();}
+    }
+  }
+
   // Fast-track a recognized keyboard before the next paint, never unknown structures.
   function fastMount(doc?: Document): boolean {
     if (stopped || session || nativeSuspended || !product?.settings.enabled ||
@@ -149,6 +188,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
         observers.delete(doc);
       }
 
+      sweepClosing(documents);
       const doc = owner?.BrowserWindow?.document;
       const open = Boolean(owner && !nativeSuspended && doc && !parked.has(doc) && isOpen(owner));
       const root = open && doc ? keyboardRoot(doc) : undefined;
@@ -223,6 +263,11 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     log.record(previous.number, "detach", reason);
     let warm = false;
     try { warm = reason === 1 && !isOpen(previous.owner); } catch { /* closed window: stop immediately */ }
+    // Only normal native close / closed-source handoff. A deliberate native
+    // fallback, setting change or unload must restore the original immediately.
+    if(reason>=1&&reason<=4) {
+      try{if(!isOpen(previous.owner))guardClosing(previous.root,previous.owner);}catch{/* native window gone */}
+    }
     return previous.stop(warm,transfer);
   }
 
@@ -233,6 +278,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       parked.add(doc);
       log.record(current(), "power", 3);
       if (session?.root.ownerDocument === doc) endSession(7);
+      sweepClosing();
       schedule();
     };
     const wake = () => {
@@ -441,6 +487,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
   }
 
   function disconnect() {
+    sweepClosing(undefined,true);
     if (pending !== undefined) host.clearTimeout(pending);
     pending = undefined;
     for (const { observer, lifetime } of observers.values()) {
@@ -467,6 +514,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     const register = [
       () => host.SteamClient?.System?.RegisterForOnSuspendRequest?.(() => {
         nativeSuspended = true;
+        sweepClosing(undefined,true);
         dropRetained();
         purgeIdle();
         log.record(current(), "power", 1);
@@ -543,6 +591,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       product = nextProduct;
       if(appearanceOnly&&session) { session.appearance(nextProduct!.settings); return; }
       rejected = new WeakSet();
+      sweepClosing(undefined,true);
       dropRetained();
       endSession(5);
       purgeIdle();
