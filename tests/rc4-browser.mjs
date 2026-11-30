@@ -61,7 +61,10 @@ try {
  assert.equal(await page.evaluate(()=>window.openCount),appearanceOpens);
  await page.evaluate(()=>window.product({opacity:70}));
  assert.equal(await custom.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(37, 42, 50, 0.7)');
- assert.equal(await custom.getByRole('button',{name:'6 MNO',exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(70, 79, 92, 0.8)');
+ // Inspect an untouched key; touch CEF/Chromium can retain :active on the last tapped key.
+ const restingKey=custom.getByRole('button',{name:'2 ABC',exact:true});
+ assert.equal(await restingKey.evaluate(el=>el.matches(':active')),false);
+ assert.equal(await restingKey.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(70, 79, 92, 0.8)');
  assert.equal(await custom.evaluate(el=>getComputedStyle(el).opacity),'1');
  assert.equal(await custom.locator('.df-composing').textContent(),'64');
  assert.equal(await page.evaluate(()=>window.openCount),appearanceOpens);
