@@ -209,7 +209,8 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
     editor.title = [state.preedit, notice].filter(Boolean).join(" · ");
     const chineseMode = mode === "中";
     keys.hidden = expanded || tools;
-    choices.hidden = !chineseMode || expanded || tools;
+    choices.hidden = !chineseMode || tools;
+    body.dataset.tools = String(tools);
     expandedArea.hidden = !expanded || tools;
     toolArea.hidden = !tools;
     body.dataset.language = mode;
@@ -242,8 +243,8 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
       lastCandidates = cs;
       candidate.replaceChildren(); expandedArea.replaceChildren();
       const words = doc.createElement("div"); words.className = "df-words";
-      const more = button(expanded ? "⌃" : "⌄", () => { if (busy || !state.candidates.length) return; expanded = !expanded; tools = false; render(); onKeysChanged(); });
-      more.setAttribute("aria-label", expanded ? "收起候选" : "展开候选"); more.disabled = awaiting || !state.candidates.length;
+      const more = button(expanded ? "⌃" : "⌄", () => { if (busy || (!expanded && !state.candidates.length)) return; expanded = !expanded; tools = false; render(); onKeysChanged(); });
+      more.setAttribute("aria-label", expanded ? "收起候选" : "展开候选"); more.disabled = awaiting || (!expanded && !state.candidates.length);
       if (awaiting) { words.append(button("确认待提交文字",()=>{if(!busy)choose(["","retry",true]);})); }
       else if (chineseMode && state.candidates.length) {
         state.candidates.forEach((label, index) => {
@@ -251,7 +252,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
           word.title = label;
           if (index === 0) word.classList.add("df-first");
           if (!expanded) words.append(word);
-          if (expanded) { const item = button(label, () => { if (!busy) choose(["", "select " + index, true]); }); item.title = label; expandedArea.append(item); }
+          if (expanded) { const item = button(label, () => { if (!busy) choose(["", "select " + index, true]); }); item.title = label; if(index===0)item.classList.add("df-first"); expandedArea.append(item); }
         });
       } else { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = chineseMode ? (state.preedit ? "请选择拼音" : "输入拼音后选词") : "直接输入"; words.append(hint); }
       if (expanded) { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = "更多候选 · 第 " + (state.page + 1) + " 页"; words.append(hint); }

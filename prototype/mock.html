@@ -104,7 +104,14 @@
           if (window.deferIme && command.startsWith("select")) await new Promise(resolve => { window.resumeIme = resolve; });
           if (window.deferBack && command === "back") await new Promise(resolve => { window.resumeBack = resolve; });
           if (/^[2-9]$/.test(command)) Object.assign(context, { preedit: "64", candidates: ["你"] });
-          if (command.startsWith("select")) context.commit = "你";
+          if (window.spellFixture) {
+            if (/^[2-9]$/.test(command)) Object.assign(context,{preedit:"wo\'636",candidates:["我们","我呢","我么","我哦","我"],lastPage:false});
+            if(command==="spell wo\'men") Object.assign(context,{preedit:"wo\'men",candidates:["我们"],canUndoSpell:true,lastPage:true});
+            if(command==="unspell") Object.assign(context,{preedit:"wo\'636",candidates:["我们","我呢","我么","我哦","我"],lastPage:false});
+            if(command==="next") Object.assign(context,{preedit:"wo\'636",candidates:["我门"],page:1,lastPage:true});
+            if(command==="prev") Object.assign(context,{preedit:"wo\'636",candidates:["我们","我呢","我么","我哦","我"],lastPage:false});
+          }
+          if (command.startsWith("select")) context.commit = window.spellFixture ? "我们" : "你";
           if (command === "back" || command === "space") context.ok = false;
           return { status: "ready", context };
         }
