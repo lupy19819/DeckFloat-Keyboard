@@ -178,7 +178,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
           (!owner||compatibleApp(session.appAtMount,owner))&&
           (isOpen(session.owner)||transitionEvidence(session.owner,session.lastMenu()))) parkComposition(reason,!isOpen(session.owner));
         else endSession(reason);
-      } else { transientUntil = 0; session?.observeMenu(); }
+      } else { transientUntil = 0; session?.observeMenu(); session?.syncBackdrop(); }
       if(retained && (!retained.state.live||nativeSuspended||product?.settings.layout!=="t9"||(owner&&!compatibleApp(retained.app,owner)))) dropRetained();
       if (owner && root && !session && !rejected.has(root)) {
         if(retained) {
@@ -433,7 +433,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     }
     return { root, owner, manager, appAtMount, lastMenu:()=>stableMenu,
       observeMenu:()=>{const next=openMenu(host,owner);if(next!==undefined&&bindTarget(host,owner,root).read()) stableMenu=next;},
-      appearance:(settings:Product['settings'])=>mounted?.appearance(settings),disarm, number, stop: releaseAll };
+      appearance:(settings:Product['settings'])=>mounted?.appearance(settings),syncBackdrop:()=>mounted?.syncBackdrop(),disarm, number, stop: releaseAll };
   }
 
   function purgeIdle() {

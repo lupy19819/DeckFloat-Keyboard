@@ -325,7 +325,7 @@ export default definePlugin(() => {
           }} />
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem onClick={() => change({ native: { ...defaults.native }, t9: { ...defaults.t9 } })}>恢复默认布局</ButtonItem>
+          <ButtonItem layout="below" onClick={() => change({ native: { ...defaults.native }, t9: { ...defaults.t9 } })}>恢复默认布局</ButtonItem>
         </PanelSectionRow>
       </PanelSection>
       <PanelSection title="悬浮外观">
@@ -335,19 +335,19 @@ export default definePlugin(() => {
       <PanelSection title="语言与输入">
         <PanelSectionRow><div>Steam 原生语言 · 系统内置</div></PanelSectionRow>
         <PanelSectionRow><div style={{lineHeight:1.5}}>简体中文 · 九键拼音<br/>{labelResource(resource.local)}{resource.local==="installed" ? (resource.version ? " · 资源 v"+resource.version : " · 旧版兼容资源") : ""}</div></PanelSectionRow>
-        <PanelSectionRow><ButtonItem disabled={resourceChecking || resource.busy || runtimeBusy} onClick={checkResources}>检查语言包更新</ButtonItem></PanelSectionRow>
+        <PanelSectionRow><ButtonItem layout="below" disabled={resourceChecking || resource.busy || runtimeBusy} onClick={checkResources}>检查语言包更新</ButtonItem></PanelSectionRow>
         {resourceOffer?.status==="available" && <PanelSectionRow><div>在线资源 v{resourceOffer.version} · {((resourceOffer.size??0)/1048576).toFixed(1)} MB</div></PanelSectionRow>}
-        {resourceOffer?.status==="available" && resourceOffer.version && (resource.local!=="installed" || resourceOffer.version>(resource.version??1)) && <PanelSectionRow><ButtonItem disabled={resourceChecking || resource.busy || runtimeBusy || updateBusy} onClick={installResource}>{resource.local==="installed" ? "下载并更新中文语言包" : "下载并安装中文语言包"}</ButtonItem></PanelSectionRow>}
+        {resourceOffer?.status==="available" && resourceOffer.version && (resource.local!=="installed" || resourceOffer.version>(resource.version??1)) && <PanelSectionRow><ButtonItem layout="below" disabled={resourceChecking || resource.busy || runtimeBusy || updateBusy} onClick={installResource}>{resource.local==="installed" ? "下载并更新中文语言包" : "下载并安装中文语言包"}</ButtonItem></PanelSectionRow>}
         {resourceOffer?.status==="available" && resource.local==="installed" && (resourceOffer.version??0)<=(resource.version??1) && <PanelSectionRow><div>中文语言包已是最新兼容版本</div></PanelSectionRow>}
         {resource.phase!=="idle" && <PanelSectionRow><div role="status">{labelResource(resource.phase)}{resource.phase==="downloading" && resource.total ? " "+Math.floor((resource.received??0)*100/resource.total)+"%" : ""}</div></PanelSectionRow>}
         {resourceMessage && <PanelSectionRow><div role="status">{resourceMessage}</div></PanelSectionRow>}
-        {(resource.local==="installed" || resource.local==="incomplete" || resource.local==="permissions") && <PanelSectionRow><ButtonItem disabled={resourceChecking || resource.busy || runtimeBusy} onClick={uninstallResource}>{confirmRemove?"确认卸载（保留词频）":"卸载中文语言包"}</ButtonItem></PanelSectionRow>}
-        {confirmRemove && <PanelSectionRow><ButtonItem onClick={()=>setConfirmRemove(false)}>取消卸载</ButtonItem></PanelSectionRow>}
+        {(resource.local==="installed" || resource.local==="incomplete" || resource.local==="permissions") && <PanelSectionRow><ButtonItem layout="below" disabled={resourceChecking || resource.busy || runtimeBusy} onClick={uninstallResource}>{confirmRemove?"确认卸载（保留词频）":"卸载中文语言包"}</ButtonItem></PanelSectionRow>}
+        {confirmRemove && <PanelSectionRow><ButtonItem layout="below" onClick={()=>setConfirmRemove(false)}>取消卸载</ButtonItem></PanelSectionRow>}
         <PanelSectionRow>
           <div>当前输入方案：{packForLayout(settings.layout, settings.packId).label}</div>
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem disabled={runtimeBusy || resource.busy || resourceChecking} onClick={install}>从文件安装中文语言包</ButtonItem>
+          <ButtonItem layout="below" disabled={runtimeBusy || resource.busy || resourceChecking} onClick={install}>从文件安装中文语言包</ButtonItem>
         </PanelSectionRow>
         {runtimeMessage && <PanelSectionRow><div>{runtimeMessage}</div></PanelSectionRow>}
         <PanelSectionRow>
@@ -356,18 +356,18 @@ export default definePlugin(() => {
         </PanelSectionRow>
       </PanelSection>
       <PanelSection title="软件更新">
-        <PanelSectionRow><ButtonItem disabled={updateBusy || savingCredential} onClick={updateFlow.check}>{update.phase === "checking" ? "正在检查…" : "检查更新"}</ButtonItem></PanelSectionRow>
+        <PanelSectionRow><ButtonItem layout="below" disabled={updateBusy || savingCredential} onClick={updateFlow.check}>{update.phase === "checking" ? "正在检查…" : "检查更新"}</ButtonItem></PanelSectionRow>
         {update.message && <PanelSectionRow><div role="status" style={{fontSize: 14, lineHeight: 1.4}}>{update.message}</div></PanelSectionRow>}
         {offer?.version && ["available", "preparing", "confirmation", "installing", "verify", "pending"].includes(update.phase) && <>
           <PanelSectionRow><div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:14,lineHeight:1.4}}>新版：{offer.version}{offer.preview ? "（测试版）" : ""}{offer.size ? " · " + Math.ceil(offer.size / 1024) + " KB" : ""}{"\n"}{offer.notes || "此版本未提供详细更新说明。"}</div></PanelSectionRow>
           {update.phase === "available" && <>
             <PanelSectionRow><div style={{fontSize:13}}>下载校验完成后，由 Decky 弹窗确认安装。安装过程中将重新加载插件。</div></PanelSectionRow>
-            <PanelSectionRow><ButtonItem disabled={savingCredential} onClick={updateFlow.install}>下载并安装</ButtonItem></PanelSectionRow>
-            <PanelSectionRow><ButtonItem onClick={updateFlow.dismiss}>暂不更新</ButtonItem></PanelSectionRow>
+            <PanelSectionRow><ButtonItem layout="below" disabled={savingCredential} onClick={updateFlow.install}>下载并安装</ButtonItem></PanelSectionRow>
+            <PanelSectionRow><ButtonItem layout="below" onClick={updateFlow.dismiss}>暂不更新</ButtonItem></PanelSectionRow>
           </>}
-          {update.phase === "confirmation" && <PanelSectionRow><ButtonItem onClick={updateFlow.returnFromDialog}>已关闭确认窗口，返回更新</ButtonItem></PanelSectionRow>}
+          {update.phase === "confirmation" && <PanelSectionRow><ButtonItem layout="below" onClick={updateFlow.returnFromDialog}>已关闭确认窗口，返回更新</ButtonItem></PanelSectionRow>}
         </>}
-        {update.phase === "verify" && <PanelSectionRow><ButtonItem onClick={updateFlow.recover}>安装窗口已关闭，重新检查</ButtonItem></PanelSectionRow>}
+        {update.phase === "verify" && <PanelSectionRow><ButtonItem layout="below" onClick={updateFlow.recover}>安装窗口已关闭，重新检查</ButtonItem></PanelSectionRow>}
         <PanelSectionRow><ToggleField label="高级：私有仓库授权（公开仓库不需要）" checked={showLegacyAuth} disabled={savingCredential} onChange={value=>{setShowLegacyAuth(value);if(!value)setShowCredential(false);}}/></PanelSectionRow>
         {showLegacyAuth && <>
         <PanelSectionRow><ToggleField label="配置 GitHub 只读授权" checked={showCredential} disabled={updateBusy || savingCredential} onChange={value=>{setEntryState("empty");setShowCredential(value);setCredentialMessage("");}}/></PanelSectionRow>
@@ -376,9 +376,9 @@ export default definePlugin(() => {
           <PanelSectionRow><input ref={credentialField} id="df-token-entry" type="text" aria-label="GitHub 只读 Token（遮挡显示）" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} maxLength={190} style={{width:"100%",boxSizing:"border-box",padding:"10px",background:"rgba(255,255,255,.08)",color:"inherit",WebkitTextSecurity:"disc"} as CSSProperties} disabled={savingCredential}/></PanelSectionRow>
           <PanelSectionRow><div role="status" style={{fontSize:13}}>{entryState === "ready" ? "已录入有效格式的 Token" : entryState === "invalid" ? "已录入，但格式不正确" : "尚未录入 Token"}</div></PanelSectionRow>
           <PanelSectionRow><div style={{fontSize:13}}>授权期间使用原生键盘。点击「粘贴 Token」，或点输入框后按原生粘贴。输入框用圆点遮挡显示，但为兼容 Steam 粘贴使用普通文本控件，请避免在他人面前录入。</div></PanelSectionRow>
-          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={pasteToken}>粘贴 Token</ButtonItem></PanelSectionRow>
-          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy || entryState !== "ready"} onClick={saveCredential}>验证并保存授权</ButtonItem></PanelSectionRow>
-          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={removeCredential}>移除本地授权</ButtonItem></PanelSectionRow>
+          <PanelSectionRow><ButtonItem layout="below" disabled={savingCredential || updateBusy} onClick={pasteToken}>粘贴 Token</ButtonItem></PanelSectionRow>
+          <PanelSectionRow><ButtonItem layout="below" disabled={savingCredential || updateBusy || entryState !== "ready"} onClick={saveCredential}>验证并保存授权</ButtonItem></PanelSectionRow>
+          <PanelSectionRow><ButtonItem layout="below" disabled={savingCredential || updateBusy} onClick={removeCredential}>移除本地授权</ButtonItem></PanelSectionRow>
         </>}
         {credentialMessage && <PanelSectionRow><div role="status">{credentialMessage}</div></PanelSectionRow>}
         </>}

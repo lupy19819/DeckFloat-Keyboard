@@ -185,6 +185,33 @@ try {
    await page.evaluate(()=>document.querySelector('#unrelatedGlass').remove());
  }
  console.log('PASS RC14 opaque native surface, extra wrapper, late glass replacement and scoped restoration');
+ // RC15: layout reservation lives in a different registered CEF document.
+ // Its Positioner has no keyboard grid, so RC14's ancestor-only scan cannot find it.
+ await page.evaluate(()=>{
+   const frame=document.createElement('iframe');frame.id='layoutWindow';frame.style.cssText='position:absolute;left:-2000px;top:0;width:960px;height:540px';document.body.append(frame);
+   const d=frame.contentDocument;
+   d.body.style.cssText='margin:0;height:100vh;display:flex;flex-direction:column';
+   d.body.innerHTML='<main id="fullPage" style="flex:1;background:#567"></main><div class="native-positioner" style="position:relative;height:260px;width:100%"><div class="native-glass" style="position:absolute;inset:0;background:#000"></div></div>';
+   window.layoutOwner={m_BrowserWindow:frame.contentWindow};
+   window.SteamUIStore.WindowStore.SteamUIWindows.push(window.layoutOwner);
+ });
+ const layout=page.frameLocator('#layoutWindow');
+ assert.equal((await layout.locator('#fullPage').boundingBox()).height,280);
+ await page.evaluate(()=>window.openKeyboard());
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ assert.equal((await layout.locator('#fullPage').boundingBox()).height,540);
+ assert.equal(await layout.locator('.native-glass').evaluate(el=>getComputedStyle(el).opacity),'0');
+ assert.equal(await layout.locator('[data-df-window-overlay]').count(),1);
+ await page.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('.df-composing')?.textContent==='64');
+ await page.getByRole('button',{name:'你',exact:true}).tap();
+ await page.evaluate(()=>window.closeKeyboard());
+ await page.locator('.df-t9').waitFor({state:'detached'});
+ assert.equal((await layout.locator('#fullPage').boundingBox()).height,280);
+ assert.equal(await layout.locator('.native-glass').evaluate(el=>getComputedStyle(el).opacity),'1');
+ assert.equal(await layout.locator('[data-df-window-overlay]').count(),0);
+ await page.evaluate(()=>{window.SteamUIStore.WindowStore.SteamUIWindows=[window.owner];document.querySelector('#layoutWindow').remove();});
+ console.log('PASS RC15 independent CEF layout reservation release and restoration');
  await page.evaluate(()=>window.probes.stop());assert.deepEqual(errors,[]);
  console.log('PASS RC4 pre-paint recognition, deferred start, user fallback, timeout, late reply, missing runtime');
 }finally{await browser.close()}

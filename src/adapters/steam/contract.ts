@@ -1,5 +1,6 @@
 export type Owner = {
   BrowserWindow?: Window;
+  m_BrowserWindow?: Window;
   MainRunningAppID?: number;
   VirtualKeyboardManager?: Manager;
   MenuStore?: { GetOpenSideMenu?(): number };

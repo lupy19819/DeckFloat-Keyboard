@@ -1,4 +1,5 @@
 import { rectNumbers } from "../../diagnostics/log.ts";
+import type { SteamHost, Owner } from "./contract.ts";
 
 export type ClassLookup = (fields: string[]) => Record<string, string> | undefined;
 const containers=["VirtualKeyboardContainer","VirtualKeyboardStandaloneContainer","ModalVirtualKeyboardContainer"];
@@ -8,8 +9,12 @@ type Marker=typeof attributes[number];
 // Resolve each field independently. Steam builds do not necessarily export
 // the standalone, modal and inline names in the same webpack module.
 function names(lookup:ClassLookup|undefined,field:string) {
-  try { return (lookup?.([field])?.[field]??"").split(/\s+/).filter(Boolean); }
-  catch { return []; }
+  try {
+    // Resolve the precise keyboard module before searching a generic field.
+    const fields=field==="BackgroundGlass"?["BackgroundGlass","Blur"]:["VirtualKeyboardContainer","VirtualKeyboardStandaloneContainer"];
+    const map=lookup?.(fields);
+    return (map?.[field]??(field==="Positioner"?lookup?.(["Positioner","VirtualKeyboardContainer"]):lookup?.([field]))?.[field]??"").split(/\s+/).filter(Boolean);
+  } catch { return []; }
 }
 function hasClass(el:Element,known:string[],field:string,keyboard=false) {
   if(known.some(name=>el.classList.contains(name))) return true;
@@ -110,4 +115,49 @@ export function peelInPageBackdrop(root: HTMLElement, lookup: ClassLookup | unde
     observer.observe(outer,{childList:true,subtree:true,attributes:true,attributeFilter:["class"]});
   } catch { stop();return; }
   return {before,positioner,stop,glassCount:()=>[...owned].filter(([,set])=>set.has("data-deckfloat-glass")).length};
+}
+
+
+// Keyboard Opacity demonstrates that the native Positioner must leave normal
+// flow in every Steam UI window, including a placeholder that does not contain
+// our active keyboard grid. Apply only exact keyboard module class selectors,
+// not generic layout or dialog selectors. Keep this style session-owned.
+export function mountWindowOverlay(host:SteamHost,owner:Owner,doc:Document,lookup:ClassLookup|undefined) {
+  const styles=new Map<Document,HTMLStyleElement>();
+  let stopped=false,lastResolve=-Infinity,css="";
+  const safeClass=(x:string)=>/^[A-Za-z0-9_-]+$/.test(x);
+  function resolve() {
+    const now=host.performance.now();
+    if(now-lastResolve<1000)return;
+    lastResolve=now;
+    const pos=names(lookup,"Positioner").filter(safeClass).map(x=>"."+x);
+    // Explicit module-name fallbacks only; no generic Positioner selector.
+    pos.push('[class*="virtualkeyboard_Positioner_"]','[class*="virtualkeyboardmanager_Positioner_"]');
+    const glass=names(lookup,"BackgroundGlass").filter(safeClass).map(x=>"."+x);
+    glass.push('[class*="_BackgroundGlass_"]');
+    const direct=pos.flatMap(a=>glass.map(b=>a+" > "+b));
+    css=pos.join(",")+" { position:absolute!important; left:0!important; right:0!important; bottom:0!important; top:auto!important; z-index:6000; }\n"+
+        direct.join(",")+" { opacity:0!important; pointer-events:none!important; }";
+  }
+  function sync() {
+    if(stopped)return;
+    resolve();
+    const docs=new Set<Document>([doc,host.document]);
+    const store=host.SteamUIStore?.WindowStore;
+    for(const instance of [owner,host.SteamUIStore?.ActiveWindowInstance,store?.GamepadUIMainWindowInstance,...(store?.SteamUIWindows??[])]) {
+      try {const d=(instance?.BrowserWindow??instance?.m_BrowserWindow)?.document;if(d?.head)docs.add(d);} catch {/* closed CEF window */}
+    }
+    for(const [d,style] of styles)if(!docs.has(d)||!style.isConnected){style.remove();styles.delete(d);}
+    for(const d of docs) {
+      try {
+        if(!d.head)continue;
+        let style=styles.get(d);
+        if(!style){style=d.createElement("style");style.setAttribute("data-df-window-overlay","");styles.set(d,style);style.textContent=css;d.head.append(style);}
+        else if(style.textContent!==css)style.textContent=css;
+      } catch {/* inaccessible CEF window */}
+    }
+  }
+  function stop(){stopped=true;for(const style of styles.values())style.remove();styles.clear();}
+  sync();
+  return {sync,stop};
 }

@@ -1,2 +1,2 @@
 // Kept in sync with package.json; packaging verifies this value.
-export const currentVersion = "0.1.15-m1-rc.14";
+export const currentVersion = "0.1.16-m1-rc.15";

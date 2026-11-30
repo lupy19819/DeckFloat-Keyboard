@@ -1,6 +1,6 @@
 import { bindGeometry, makeEdges } from "./geometry.ts";
 import { measureSidebars, openMenu } from "../adapters/steam/sidebars.ts";
-import { peelInPageBackdrop } from "../adapters/steam/presentation.ts";
+import { peelInPageBackdrop, mountWindowOverlay } from "../adapters/steam/presentation.ts";
 import type { ClassLookup } from "../adapters/steam/presentation.ts";
 import { bindTarget } from "./target.ts";
 import { emptyContext, keypad } from "./t9.ts";
@@ -131,6 +131,8 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   const win = doc.defaultView!;
   let stopped = false;
   let restoreBackdrop:(()=>void)|undefined;
+  let overlay:ReturnType<typeof mountWindowOverlay>|undefined;
+  const syncBackdrop=()=>overlay?.sync();
   let custom = false;
   let captureMode: (()=>void)|undefined;
   let appearanceSettings=product.settings;
@@ -152,6 +154,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     if (auditFrame !== undefined) win.cancelAnimationFrame(auditFrame);
     shell.remove();
     restoreBackdrop?.();
+    overlay?.stop();
     style.remove();
     root.removeAttribute("data-df-owned-hidden");
     root.removeAttribute("data-df-native");
@@ -181,7 +184,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   // A notification alone is not proof that the text recipient changed.
   function invalidate() { recheck?.(); }
 
-  if (!nav) return { release, invalidate, handoff, appearance };
+  if (!nav) return { release, invalidate, handoff, appearance, syncBackdrop };
   const pack = packForLayout(product.settings.layout, product.settings.packId);
   const native = pack.engine === "steam";
   style.textContent = styles;
@@ -215,6 +218,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
 
   try {
     if(!native) {
+      overlay=mountWindowOverlay(host,owner,doc,lookup);
       const patch=peelInPageBackdrop(root,lookup);
       restoreBackdrop=patch?.stop;
       trace("backdrop",patch?1:2,patch?[patch.glassCount()]:[]);
@@ -239,7 +243,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           if (product.editing) setShellBox(box);
         }, report: product.save, fail: () => fallback("nativeSize"), signal,
         settled: () => scheduleAudit(root, "[data-key][data-key-row][data-key-col]", 1),
-      })) return { release, invalidate, handoff, appearance };
+      })) return { release, invalidate, handoff, appearance, syncBackdrop };
       if (!product.editing) {
         const selector = "[data-key][data-key-row][data-key-col]";
         const auditNative = () => scheduleAudit(root, selector, 1);
@@ -253,7 +257,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       const target = bindTarget(host, owner, root);
       if (!owner.VirtualKeyboardManager?.HandleVirtualKeyDown) {
         fallback("bridge");
-        return { release, invalidate, handoff, appearance };
+        return { release, invalidate, handoff, appearance, syncBackdrop };
       }
 
       let activeTarget: ReturnType<typeof target.read>;
@@ -420,7 +424,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       loading.append(message, nativeButton);
       if (doc.documentElement.clientWidth < 300 || doc.documentElement.clientHeight < 272) {
         fallback("viewport");
-        return { release, invalidate, handoff, appearance };
+        return { release, invalidate, handoff, appearance, syncBackdrop };
       }
       shell.className = "df-t9";
       shell.setAttribute("aria-label", "DeckFloat 九键");
@@ -431,12 +435,12 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       if (!bindGeometry({ panel: shell, controls: edges, frame: product.settings.t9,
         minimum: { width: 300, height: 272 }, obstacles, resize: setShellBox, report: product.save,
         fail: () => fallback("customSize"), signal, settled: () => { if (custom) auditCustom(); },
-      })) return { release, invalidate, handoff, appearance };
+      })) return { release, invalidate, handoff, appearance, syncBackdrop };
 
       const rect = shell.getBoundingClientRect();
       if (!shell.contains(doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
         fallback("customHit");
-        return { release, invalidate, handoff, appearance };
+        return { release, invalidate, handoff, appearance, syncBackdrop };
       }
       root.setAttribute("data-df-owned-hidden", "");
       shell.setAttribute("aria-busy", "true");
@@ -453,5 +457,5 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     throw new Error("product mount failed");
   }
 
-  return { release, invalidate, handoff, appearance };
+  return { release, invalidate, handoff, appearance, syncBackdrop };
 }
