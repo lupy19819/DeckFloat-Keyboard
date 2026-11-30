@@ -83,7 +83,9 @@ assert.ok(updates.includes("语言包文件不完整，现有目录已保留 · 
 const render=()=>plugin.content.type();
 assert.match(JSON.stringify(render()),/0\.1\.7-m1-rc\.6/);
 const button = label => find(render(),label)?.props.onClick;
-await Promise.all([button("检查更新")(),button("检查更新")()]);
+const checkButton=button("检查更新");
+assert.equal(typeof checkButton,"function");
+await Promise.all([checkButton(),checkButton()]);
 assert.equal(checkCount,1); assert.match(JSON.stringify(render()),/测试更新/);
 const download=button("下载并安装");
 await Promise.all([download(),download()]);
