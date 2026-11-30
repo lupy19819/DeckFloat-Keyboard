@@ -216,7 +216,7 @@ export default definePlugin(() => {
         <PanelSectionRow><ToggleField label="配置 GitHub 只读授权" checked={showCredential} disabled={updateBusy || savingCredential} onChange={value=>{setShowCredential(value);setCredentialMessage("");}}/></PanelSectionRow>
         {showCredential && <>
           <PanelSectionRow><div style={{fontSize:13}}>在 GitHub 创建仅限 DeckFloat-Keyboard、Contents 只读的 Fine-grained Token。复制后在这里粘贴，不需要终端。公开仓库无需授权。</div></PanelSectionRow>
-          <PanelSectionRow><div id="df-token-entry" style={{width:"100%"}}>{typeof TextField === "function" ? <TextField bIsPassword={true} bShowCopyAction={false} placeholder="github_pat_…" disabled={savingCredential}/> : <input type="password" aria-label="GitHub 只读 Token" autoComplete="off" spellCheck={false} placeholder="github_pat_…" style={{width:"100%",boxSizing:"border-box"}} disabled={savingCredential}/>}</div></PanelSectionRow>
+          <PanelSectionRow><div id="df-token-entry" style={{width:"100%"}}>{typeof TextField === "function" ? <TextField bIsPassword={true} bShowCopyAction={false} disabled={savingCredential}/> : <input type="password" aria-label="GitHub 只读 Token" autoComplete="off" spellCheck={false} placeholder="github_pat_…" style={{width:"100%",boxSizing:"border-box"}} disabled={savingCredential}/>}</div></PanelSectionRow>
           <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={()=>{
             const field=tokenInput(); const browser=host.SteamClient?.Browser;
             if (!field || typeof browser?.Paste!=="function") {setCredentialMessage("请在密码框内使用原生键盘粘贴");return;}
