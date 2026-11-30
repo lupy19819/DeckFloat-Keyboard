@@ -6,7 +6,7 @@ const installed = [];
 const updates = [];
 let runtimeStatus = "missing";
 let updateStatus = "available";
-const version = "0.1.9-m1-rc.8", sha256 = "a".repeat(64);
+const version = "0.1.10-m1-rc.9", sha256 = "a".repeat(64);
 const nativeCalls = [], nativeListeners = new Map();
 let checkCount=0, prepareCount=0;
 let selected = {path: "/home/deck/Downloads/Rime.tar.gz", realpath: "/home/deck/Downloads/Rime.tar.gz"};
@@ -26,7 +26,7 @@ Object.assign(globalThis.window, {
         return selected;
       }, callable(method) {
         assert.ok(["export_diagnostics", "ime_open", "ime_cancel", "ime_action", "ime_close", "runtime_info", "runtime_install", "ime_purge_idle", "update_check", "update_prepare", "credential_begin", "credential_save", "credential_remove"].includes(method));
-        if (method === "update_check") return async()=>{checkCount++;return {status:updateStatus,current:"0.1.8-m1-rc.7",version,sha256,notes:"测试更新",size:12345,preview:true}};
+        if (method === "update_check") return async()=>{checkCount++;return {status:updateStatus,current:"0.1.9-m1-rc.8",version,sha256,notes:"测试更新",size:12345,preview:true}};
         if (method === "update_prepare") return async()=>{prepareCount++;return {status:"ready",path:`/tmp/${sha256}.zip`,version,sha256}};
         if (method === "ime_purge_idle") return async () => ({status:"closed"});
         if (method === "runtime_info") return async () => ({status: runtimeStatus, start: "/home/deck", directory: "/data/t9-runtime"});
@@ -43,6 +43,8 @@ const jsx = (type, props) => ({ type, props });
 globalThis.SP_JSX = { jsx, jsxs: jsx };
 globalThis.SP_REACT = {
   useState: value => [value, update => updates.push(update)],
+  useRef: value => ({current:value}),
+  useEffect: () => {},
   useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
 };
 globalThis.DFL = { PanelSection: "section", PanelSectionRow: "row", ButtonItem: "button", ToggleField: "toggle" };
@@ -81,7 +83,7 @@ await install();
 assert.equal(pickerCalls.length, 3);
 assert.ok(updates.includes("语言包文件不完整，现有目录已保留 · /data/t9-runtime"));
 const render=()=>plugin.content.type();
-assert.match(JSON.stringify(render()),/0\.1\.8-m1-rc\.7/);
+assert.match(JSON.stringify(render()),/0\.1\.9-m1-rc\.8/);
 const button = label => find(render(),label)?.props.onClick;
 const checkButton=button("检查更新");
 assert.equal(typeof checkButton,"function");

@@ -9,7 +9,7 @@ import { defaults, loadSettings, saveSettings } from "./product/settings.ts";
 import type { Frame, Settings } from "./product/settings.ts";
 import { chinesePack, packForLayout } from "./product/languages.ts";
 import type { Ime } from "./product/t9.ts";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createProbes } from "./adapters/steam/probes.ts";
 import type { Probe } from "./adapters/steam/probes.ts";
 import type { SteamHost } from "./adapters/steam/contract.ts";
@@ -54,11 +54,12 @@ export default definePlugin(() => {
   };
   let settings = loadSettings(storage);
   let editing = false;
+  let credentialEntryActive = false;
   let options: Record<Probe, boolean> = { geometry: false, routing: false, unicode: false, presentation: false, logging: false };
 
   function refresh() {
     controller.configure(options, {
-      settings, editing, ime,
+      settings: credentialEntryActive ? { ...settings, enabled: false } : settings, editing, ime,
       save(frame: Frame) {
         settings = { ...settings, [settings.layout]: frame };
         saveSettings(storage, settings);
@@ -91,13 +92,58 @@ export default definePlugin(() => {
     const [showCredential, setShowCredential] = useState(false);
     const [credentialMessage, setCredentialMessage] = useState("");
     const [savingCredential, setSavingCredential] = useState(false);
-    const tokenInput = () => host.document?.querySelector<HTMLInputElement>("#df-token-entry input[type=password]");
+    const credentialRoot = useRef<HTMLDivElement>(null);
+    const [tokenValue, setTokenValue] = useState("");
+    const tokenInput = () => credentialRoot.current?.querySelector<HTMLInputElement>("input[type=password]");
+    useEffect(() => {
+      if (!showCredential) return;
+      credentialEntryActive = true;
+      refresh();
+      const root = credentialRoot.current;
+      const win = root?.ownerDocument.defaultView;
+      // Native Steam paste may update the DOM without a React change event.
+      const sync = () => { const field = tokenInput(); if (field) setTokenValue(field.value); };
+      const timer = win?.setInterval(sync, 100);
+      root?.addEventListener("input", sync);
+      return () => {
+        if (timer !== undefined) win?.clearInterval(timer);
+        root?.removeEventListener("input", sync);
+        const field = tokenInput();
+        if (field) field.value = "";
+        setTokenValue("");
+        credentialEntryActive = false;
+        refresh();
+      };
+    }, [showCredential]);
+    async function pasteToken() {
+      const field = tokenInput();
+      if (!field) { setCredentialMessage("找不到授权输入框"); return; }
+      const win = field.ownerDocument.defaultView as SteamHost | null;
+      const browser = win?.SteamClient?.Browser;
+      if (!win || typeof browser?.Paste !== "function") {
+        setCredentialMessage("请点密码框，使用 Steam 原生键盘的粘贴键"); return;
+      }
+      field.focus();
+      if (field.ownerDocument.activeElement !== field) {
+        setCredentialMessage("输入框未取得焦点，请点密码框后使用原生粘贴"); return;
+      }
+      const before = field.value;
+      try { browser.Paste(); } catch {
+        setCredentialMessage("Steam 粘贴调用失败，请使用原生键盘粘贴"); return;
+      }
+      await new Promise<void>(resolve => win.setTimeout(resolve, 350));
+      if (tokenInput() !== field || !field.isConnected) return;
+      setTokenValue(field.value);
+      setCredentialMessage(field.value !== before && field.value.trim() ? "已录入，点击验证并保存授权" :
+        "未检测到新文本，请确认游戏模式剪贴板已有内容，或使用原生键盘粘贴");
+    }
     async function saveCredential() {
       if (credentialBusy || updateBusy) return;
       const field = tokenInput();
       if (!field || !field.value.trim()) { setCredentialMessage("请先粘贴 GitHub 只读 Token"); return; }
       const value = field.value;
       field.value = "";
+      setTokenValue("");
       credentialBusy = true; setSavingCredential(true); setCredentialMessage("正在验证仓库读取权限…");
       try {
         const result = await importCredential(value, host.crypto, credentialBegin, credentialSave);
@@ -216,13 +262,9 @@ export default definePlugin(() => {
         <PanelSectionRow><ToggleField label="配置 GitHub 只读授权" checked={showCredential} disabled={updateBusy || savingCredential} onChange={value=>{setShowCredential(value);setCredentialMessage("");}}/></PanelSectionRow>
         {showCredential && <>
           <PanelSectionRow><div style={{fontSize:13}}>在 GitHub 创建仅限 DeckFloat-Keyboard、Contents 只读的 Fine-grained Token。复制后在这里粘贴，不需要终端。公开仓库无需授权。</div></PanelSectionRow>
-          <PanelSectionRow><div id="df-token-entry" style={{width:"100%"}}>{typeof TextField === "function" ? <TextField bIsPassword={true} bShowCopyAction={false} disabled={savingCredential}/> : <input type="password" aria-label="GitHub 只读 Token" autoComplete="off" spellCheck={false} placeholder="github_pat_…" style={{width:"100%",boxSizing:"border-box"}} disabled={savingCredential}/>}</div></PanelSectionRow>
-          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={()=>{
-            const field=tokenInput(); const browser=host.SteamClient?.Browser;
-            if (!field || typeof browser?.Paste!=="function") {setCredentialMessage("请在密码框内使用原生键盘粘贴");return;}
-            field.focus();
-            if (host.document.activeElement===field) {try{browser.Paste();}catch{setCredentialMessage("请在密码框内使用原生键盘粘贴");}}
-          }}>粘贴 Token</ButtonItem></PanelSectionRow>
+          <PanelSectionRow><div id="df-token-entry" ref={credentialRoot} style={{width:"100%"}}>{typeof TextField === "function" ? <TextField bIsPassword={true} bShowCopyAction={false} value={tokenValue} onChange={e=>setTokenValue(e.target.value)} disabled={savingCredential}/> : <input type="password" aria-label="GitHub 只读 Token" autoComplete="off" spellCheck={false} placeholder="github_pat_…" style={{width:"100%",boxSizing:"border-box"}} value={tokenValue} onChange={e=>setTokenValue(e.target.value)} disabled={savingCredential}/>}</div></PanelSectionRow>
+          <PanelSectionRow><div style={{fontSize:13}}>授权期间临时使用 Steam 原生键盘；关闭授权设置后自动恢复九键。请点密码框后使用原生粘贴键。</div></PanelSectionRow>
+          <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={pasteToken}>粘贴 Token</ButtonItem></PanelSectionRow>
           <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={saveCredential}>验证并保存授权</ButtonItem></PanelSectionRow>
           <PanelSectionRow><ButtonItem disabled={savingCredential || updateBusy} onClick={removeCredential}>移除本地授权</ButtonItem></PanelSectionRow>
         </>}

@@ -1,3 +1,7 @@
+## v0.1.9-m1-rc.8
+
+- Fix credential panel focus and native paste feedback; temporarily restore native keyboard during authorization.
+
 ## v0.1.8-m1-rc.7
 
 ## 中文
