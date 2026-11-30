@@ -7,6 +7,7 @@ import type { Ime } from "./t9.ts";
 import { auditKeyCenters, watchGamepad } from "./interaction.ts";
 import { packForLayout } from "./languages.ts";
 import { applyKey } from "./edit.ts";
+import { CompositionSession } from "./composition.ts";
 import type { Frame, Settings } from "./settings.ts";
 import type { Owner, SteamHost } from "../adapters/steam/contract.ts";
 
@@ -114,7 +115,7 @@ const styles = `
 export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, product: Product,
     status: (status: string) => void,
     trace: (event: "gamepad" | "keyAudit" | "rimeInit" | "rimeStop" | "productFallback" | "productSubmit" | "compositionReset",
-      result: number, metrics?: number[]) => void, lookup?:ClassLookup) {
+      result: number, metrics?: number[]) => void, lookup?:ClassLookup, transferred?:CompositionSession) {
   const doc = root.ownerDocument;
   const nav = root.closest('[id="virtual keyboard"]');
   const lifetime = new AbortController();
@@ -123,16 +124,13 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   const edges = makeEdges(doc);
   const shell = doc.createElement("div");
   const properties = ["x", "y", "w", "h", "sx", "sy"];
-  let token: string | undefined;
+  const shared=transferred??new CompositionSession(product.ime);
   let startupTimer: number | undefined;
-  let startupOwner: string | undefined;
   let auditFrame: number | undefined;
   const win = doc.defaultView!;
-  let generation = 0;
-  let clearComposition = false;
   let stopped = false;
   let custom = false;
-  let clearDisplay: (() => void) | undefined;
+  let captureMode: (()=>void)|undefined;
   let recheck: (() => void) | undefined;
 
   function observeStop(work: ReturnType<Ime["close"]>) {
@@ -140,9 +138,11 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       () => trace("rimeStop", 4));
   }
 
-  function release(keepWarm = false) {
+  function release(keepWarm = false, transfer = false) {
     if (stopped) return;
     stopped = true;
+    captureMode?.();
+    shared.notify=undefined;shared.fail=undefined;
     lifetime.abort();
     if (startupTimer !== undefined) win.clearTimeout(startupTimer);
     if (auditFrame !== undefined) win.cancelAnimationFrame(auditFrame);
@@ -151,8 +151,10 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     root.removeAttribute("data-df-owned-hidden");
     root.removeAttribute("data-df-native");
     for (const field of properties) root.style.removeProperty(`--df-${field}`);
-    if (token) observeStop(product.ime.close(token, keepWarm));
-    else if (startupOwner) observeStop(product.ime.cancel(startupOwner));
+    if(!transfer) { const work=shared.close(keepWarm); if(work) observeStop(work); }
+  }
+  function handoff() {
+    return !stopped && shared.live && shared.token ? shared : undefined;
   }
 
   function fallback(reason: keyof typeof fallbackReasons) {
@@ -164,16 +166,17 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   }
 
   function resetComposition(reason: number) {
-    if (clearComposition) return;
-    generation++;
-    clearComposition = true;
+    if (shared.clearComposition) return;
+    shared.generation++;
+    shared.clearComposition = true;
+    shared.pendingText="";shared.notice="";
     trace("compositionReset", reason);
-    clearDisplay?.();
+    shared.notify?.();
   }
   // A notification alone is not proof that the text recipient changed.
   function invalidate() { recheck?.(); }
 
-  if (!nav) return { release, invalidate };
+  if (!nav) return { release, invalidate, handoff };
   const pack = packForLayout(product.settings.layout, product.settings.packId);
   const native = pack.engine === "steam";
   style.textContent = styles;
@@ -228,7 +231,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           if (product.editing) setShellBox(box);
         }, report: product.save, fail: () => fallback("nativeSize"), signal,
         settled: () => scheduleAudit(root, "[data-key][data-key-row][data-key-col]", 1),
-      })) return { release, invalidate };
+      })) return { release, invalidate, handoff };
       if (!product.editing) {
         const selector = "[data-key][data-key-row][data-key-col]";
         const auditNative = () => scheduleAudit(root, selector, 1);
@@ -242,41 +245,36 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       const target = bindTarget(host, owner, root);
       if (!owner.VirtualKeyboardManager?.HandleVirtualKeyDown) {
         fallback("bridge");
-        return { release, invalidate };
+        return { release, invalidate, handoff };
       }
 
-      let queue = Promise.resolve();
-      let pending = 0;
-      let context = emptyContext;
-      let notice = "";
       let activeTarget: ReturnType<typeof target.read>;
       let recipientEpoch=0;
-      let pendingText="";
       const auditCustom = () => scheduleAudit(shell, ".df-keys button:not(:disabled),.df-bar button,.df-footer button,.df-edges button,.df-tools button,.df-candidates > button:not(:disabled)", 2);
       let checkQueued = false;
       recheck = () => {
         keyUI.stopRepeat();
-        if (target.sensitive()) { pendingText=""; resetComposition(1); }
+        if (target.sensitive()) { shared.pendingText=""; resetComposition(1); }
         const next=target.read();
         if (!next || (activeTarget && !target.matches(activeTarget))) recipientEpoch++;
         if (checkQueued) return;
         checkQueued = true;
         win.setTimeout(() => {
           checkQueued = false;
-          if (!stopped && target.sensitive()) { pendingText=""; resetComposition(1); }
+          if (!stopped && target.sensitive()) { shared.pendingText=""; resetComposition(1); }
         }, 0);
       };
       async function runEngine(command: string) {
-        const result = await product.ime.action(token!, command);
+        const result = await shared.ime.action(shared.token!, command);
         if (result.stopped) trace("rimeStop", 3);
         return result;
       }
       const keyUI = keypad(doc, ([, value, action], held) => {
         const snapshot = target.read();
         const plansSubmit = !action || value === "space" || value === "enter" || value === "paste" || value.startsWith("select ");
-        if (!token || pending >= 24 || stopped || !snapshot || (held && pending)) {
+        if (!shared.token || shared.pending >= 24 || stopped || !snapshot || (held && shared.pending)) {
           if (plansSubmit && !stopped) trace("productSubmit", snapshot ? 5 : 2);
-          if (target.sensitive()) { pendingText=""; resetComposition(1); }
+          if (target.sensitive()) { shared.pendingText=""; resetComposition(1); }
           if (!snapshot && !stopped) status("等待当前输入框恢复焦点");
           return;
         }
@@ -284,49 +282,49 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         activeTarget = snapshot;
         const recipientTicket=recipientEpoch;
         status("九键可用 · 使用原生文字会话");
-        const ticket = generation;
+        const ticket = shared.generation;
         let rejectedCommit = false;
-        pending++;
-        if (pending === 1) keyUI.update(context, true);
-        queue = queue.then(async () => {
+        shared.pending++;
+        if (shared.pending === 1) shared.notify?.();
+        shared.queue = shared.queue.then(async () => {
           const current = () => {
-            if (stopped || ticket !== generation) return false;
-            if (target.sensitive()) { pendingText=""; resetComposition(1); return false; }
+            if (!shared.live || ticket !== shared.generation) return false;
+            if (!stopped && target.sensitive()) { shared.pendingText=""; resetComposition(1); return false; }
             return true;
           };
           const rejectedSession = () => { if (plansSubmit) trace("productSubmit", 2); };
-          if (!current()) { rejectedSession(); return; }
+          if (stopped || !current()) { rejectedSession(); return; }
           if (held && !held()) return;
-          const recipientCurrent=()=>recipientTicket===recipientEpoch&&target.matches(snapshot);
-          if(pendingText) {
+          const recipientCurrent=()=>!stopped&&recipientTicket===recipientEpoch&&target.matches(snapshot);
+          if(shared.pendingText) {
             if(!recipientCurrent()) return;
-            if(value==="clear"||value==="back") { pendingText=""; notice=""; return; }
+            if(value==="clear"||value==="back") { shared.pendingText=""; shared.notice=""; return; }
             if(value==="enter"||value==="space"||value==="retry") {
-              if(target.commit(snapshot,pendingText)!==1) { notice="提交失败，请重试"; return; }
-              pendingText=""; notice=""; return;
+              if(target.commit(snapshot,shared.pendingText)!==1) { shared.notice="提交失败，请重试"; return; }
+              shared.pendingText=""; shared.notice=""; return;
             }
-            notice="有待确认文字，按回车确认或删除取消"; return;
+            shared.notice="有待确认文字，按回车确认或删除取消"; return;
           }
           if(value==="retry") return;
           if(!recipientCurrent() && (plansSubmit || value==="back")) { rejectedSession(); return; }
-          notice = "";
-          if (clearComposition) {
+          shared.notice = "";
+          if (shared.clearComposition) {
             const result = await runEngine("clear");
             if (!current()) { rejectedSession(); return; }
             if (result.status !== "ready" || !result.context || result.context.preedit || result.context.commit)
               throw new Error("reset");
-            context = result.context;
-            clearComposition = false;
+            shared.context = result.context;
+            shared.clearComposition = false;
           }
           let engineAdvanced = false;
-          const result = await applyKey(context, value, action, {
+          const result = await applyKey(shared.context, value, action, {
             current,
             action: async command => { const next = await runEngine(command); engineAdvanced = true; return next; },
             paste: () => recipientCurrent() && target.paste(snapshot),
             commit: (text, editing) => {
               if (held && !held()) return true;
               if (!recipientCurrent()) {
-                if(!editing && !target.sensitive()) { pendingText+=text; return true; }
+                if(!editing && (stopped || !target.sensitive())) { shared.pendingText+=text; return true; }
                 return true;
               }
               const code = target.commit(snapshot, text, editing);
@@ -335,19 +333,21 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
               return !rejectedCommit;
             },
           });
-          if (!result) { rejectedSession(); if (engineAdvanced && ticket === generation) resetComposition(2); }
+          if (!result) { rejectedSession(); if (engineAdvanced && ticket === shared.generation) resetComposition(2); }
           if (result && current()) {
-            context = result.context;
-            notice = pendingText ? "待确认："+pendingText : result.notice;
+            shared.context = result.context;
+            shared.notice = shared.pendingText ? "待确认："+pendingText : result.notice;
           }
-        }).catch(() => fallback(rejectedCommit ? "submit" : "input"))
+        }).catch(() => { if(shared.live) shared.fail?.(rejectedCommit ? "submit" : "input"); })
           .finally(() => {
-            pending--;
-            if (!stopped) keyUI.update(clearComposition ? emptyContext : context, pending > 0, clearComposition ? "" : pendingText ? "待确认："+pendingText : notice, Boolean(pendingText));
+            shared.pending--;
+            if (!stopped) keyUI.update(shared.clearComposition ? emptyContext : shared.context, shared.pending > 0, shared.clearComposition ? "" : shared.pendingText ? "待确认："+pendingText : shared.notice, Boolean(shared.pendingText));
           });
-      }, () => product.useNative(), signal, () => { if (custom) auditCustom(); });
+      }, () => product.useNative(), signal, () => { if (custom) auditCustom(); },shared.mode);
 
-      clearDisplay = () => { keyUI.stopRepeat(); notice = ""; keyUI.update(emptyContext, pending > 0); };
+      captureMode=()=>{shared.mode=keyUI.modeState();};
+      shared.notify=()=>{if(!stopped) keyUI.update(shared.clearComposition?emptyContext:shared.context,shared.pending>0,shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice,Boolean(shared.pendingText));};
+      shared.fail=reason=>fallback(reason);
       doc.addEventListener("pointerdown", event => {
         if (custom && !event.composedPath().includes(shell)) invalidate();
       }, { capture: true, passive: true, signal });
@@ -361,9 +361,15 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           trace("rimeInit", openStates.indexOf(result) + 1 || 10, [elapsed]);
         };
         try {
-          startupOwner = Array.from(win.crypto.getRandomValues(new Uint8Array(16)),
+          if(shared.token) {
+            if(startupTimer!==undefined) win.clearTimeout(startupTimer);
+            loading.remove();shell.removeAttribute("aria-busy");custom=true;
+            if(target.sensitive()) resetComposition(1);
+            shared.notify?.();auditCustom();status("九键可用 · 已保留输入组合");return;
+          }
+          shared.startupOwner = Array.from(win.crypto.getRandomValues(new Uint8Array(16)),
             byte => byte.toString(16).padStart(2, "0")).join("");
-          const result = await product.ime.open(product.settings.learning, startupOwner, pack.id);
+          const result = await product.ime.open(product.settings.learning, shared.startupOwner, pack.id);
           if (startupTimer !== undefined) win.clearTimeout(startupTimer);
           measure(result.status === "ready" && !result.token ? "failed" : result.status);
           if (result.stopped) trace("rimeStop", 2);
@@ -376,10 +382,10 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
             fallback(result.status === "missing" ? "missing" : incomplete ? "incomplete" : "init");
             return;
           }
-          token = result.token;
+          shared.token = result.token;
           loading.remove();
           shell.removeAttribute("aria-busy");
-          keyUI.update(context, false);
+          shared.notify?.();
           custom = true;
           auditCustom();
           status("九键可用 · 使用原生文字会话");
@@ -406,7 +412,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       loading.append(message, nativeButton);
       if (doc.documentElement.clientWidth < 300 || doc.documentElement.clientHeight < 272) {
         fallback("viewport");
-        return { release, invalidate };
+        return { release, invalidate, handoff };
       }
       shell.className = "df-t9";
       shell.setAttribute("aria-label", "DeckFloat 九键");
@@ -417,12 +423,12 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       if (!bindGeometry({ panel: shell, controls: edges, frame: product.settings.t9,
         minimum: { width: 300, height: 272 }, obstacles, resize: setShellBox, report: product.save,
         fail: () => fallback("customSize"), signal, settled: () => { if (custom) auditCustom(); },
-      })) return { release, invalidate };
+      })) return { release, invalidate, handoff };
 
       const rect = shell.getBoundingClientRect();
       if (!shell.contains(doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
         fallback("customHit");
-        return { release, invalidate };
+        return { release, invalidate, handoff };
       }
       root.setAttribute("data-df-owned-hidden", "");
       shell.setAttribute("aria-busy", "true");
@@ -439,5 +445,5 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     throw new Error("product mount failed");
   }
 
-  return { release, invalidate };
+  return { release, invalidate, handoff };
 }

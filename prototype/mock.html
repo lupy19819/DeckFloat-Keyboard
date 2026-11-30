@@ -75,6 +75,7 @@
     return frame;
   };
   window.imeCommands = [];
+  window.openCount=0;
   window.closedTokens = [];
   window.cancelledStarts = [];
   window.product = (patch = {}, editing = false) => {
@@ -89,6 +90,7 @@
       useNative() { window.product({layout: "native"}, editing); },
       ime: {
         open: async (_learning, owner) => {
+          window.openCount++;
           if (window.deferOpen) await new Promise(resolve => { window.ongoingStart = { owner, resolve }; });
           return window.noIme ? {status: "missing"} : {status: "ready", token: "fixture"};
         },

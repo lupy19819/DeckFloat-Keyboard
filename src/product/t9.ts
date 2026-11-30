@@ -10,6 +10,7 @@ export type Ime = {
 };
 export const emptyContext: Context = { ok: true, preedit: "", candidates: [], page: 0, lastPage: true, commit: "" };
 type Mode = "中" | "EN" | "123" | "符";
+export type KeypadMode = {mode:Mode;uppercase:boolean;symbolPage:number};
 type Key = [text: string, value: string, action: boolean];
 const chinese: Key[] = [
   ["1 分词", "1", true], ["2 ABC", "2", true], ["3 DEF", "3", true], ["⌫", "back", true],
@@ -25,9 +26,9 @@ const layouts: Record<Mode, Key[]> = {
 };
 
 export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) => void, switchNative: () => void,
-    signal: AbortSignal, onKeysChanged: () => void) {
-  let mode: Mode = "中";
-  let uppercase = false, symbolPage = 0;
+    signal: AbortSignal, onKeysChanged: () => void, initial?:KeypadMode) {
+  let mode: Mode = initial?.mode??"中";
+  let uppercase = initial?.uppercase??false, symbolPage = initial?.symbolPage??0;
   let cancelHold: (() => void) | undefined;
   let state = emptyContext;
   let busy = false;
@@ -268,7 +269,7 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
 
   drawKeys();
   render();
-  return { bar, candidate, body, footer, stopRepeat, update(context: Context, pending: boolean, feedback = "", waiting = false) {
+  return { bar, candidate, body, footer, stopRepeat, modeState:()=>({mode,uppercase,symbolPage}), update(context: Context, pending: boolean, feedback = "", waiting = false) {
     state = context; busy = pending; notice = feedback; awaiting=waiting; render();
   } };
 }

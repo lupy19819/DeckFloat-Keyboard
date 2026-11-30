@@ -1,5 +1,7 @@
 import { mountProduct } from "../../product/panel.ts";
 import type { Product } from "../../product/panel.ts";
+import type { CompositionSession } from "../../product/composition.ts";
+import { bindTarget } from "../../product/target.ts";
 import { keyboardRoot, nonSecretTarget, submitSample } from "./contract.ts";
 import type { Owner, SteamHost } from "./contract.ts";
 import { createLog, rectNumbers } from "../../diagnostics/log.ts";
@@ -122,6 +124,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       const doc = owner?.BrowserWindow?.document;
       const open = Boolean(owner && !nativeSuspended && doc && !parked.has(doc) && isOpen(owner));
       const root = open && doc ? keyboardRoot(doc) : undefined;
+      let transfer:CompositionSession|undefined;
       if (session && (!root || session.root !== root || session.owner !== owner ||
         session.manager !== owner?.VirtualKeyboardManager)) {
         const transient = !nativeSuspended && session.root.isConnected && isOpen(session.owner) &&
@@ -135,12 +138,20 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
           }
         }
         transientUntil = 0;
-        endSession(session.owner !== owner ? 2 : !open ? 1 : root ? 3 : 4);
+        // A confirmed new native keyboard in the active document is the only
+        // eligible destination. Never retain composition across explicit close,
+        // suspend, unknown targets, or a different running game.
+        const eligible=!!(owner&&root&&product?.settings.layout==="t9"&&!rejected.has(root)&&
+          !nativeSuspended&&isOpen(session.owner)&&
+          (session.owner.MainRunningAppID===owner.MainRunningAppID || !session.owner.MainRunningAppID || !owner.MainRunningAppID)&&
+          bindTarget(host,owner,root).read());
+        transfer=endSession(session.owner !== owner ? 2 : !open ? 1 : root ? 3 : 4,eligible);
       } else transientUntil = 0;
       if (owner && root && !session && !rejected.has(root)) {
         try {
-          session = startSession(owner, root);
+          session = startSession(owner, root,transfer);
         } catch {
+          const work=transfer?.close();void work?.catch(()=>{});
           rejected.add(root);
           log.record(sessionNumber, "exception", 1);
           update({ session: "会话探针初始化失败，已恢复" });
@@ -158,7 +169,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     }
   }
 
-  function endSession(reason: number) {
+  function endSession(reason: number,transfer=false) {
     const previous = session;
     session = undefined;
     transientUntil = 0;
@@ -166,7 +177,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     log.record(previous.number, "detach", reason);
     let warm = false;
     try { warm = reason === 1 && !isOpen(previous.owner); } catch { /* closed window: stop immediately */ }
-    previous.stop(warm);
+    return previous.stop(warm,transfer);
   }
 
   function observeDocument(doc: Document, signal: AbortSignal) {
@@ -189,7 +200,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     doc.addEventListener("resume", wake, { signal });
   }
 
-  function startSession(owner: Owner, root: HTMLElement) {
+  function startSession(owner: Owner, root: HTMLElement, transferred?:CompositionSession) {
     const doc = root.ownerDocument;
     const win = doc.defaultView!;
     const manager = owner.VirtualKeyboardManager;
@@ -197,6 +208,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     const { signal } = lifetime;
     const cleanup: Array<() => void> = [() => lifetime.abort()];
     let keepWarm = false;
+    let keepComposition=false;
     const rectLabel = () => {
       const rect = root.getBoundingClientRect();
       const { clientWidth, clientHeight } = doc.documentElement;
@@ -237,8 +249,8 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       }
       if (product?.settings.enabled && !options.geometry && !options.unicode) {
         mounted = mountProduct(host, owner, root, product, value => update({ product: value }),
-          (event, result, metrics) => log.record(number, event, result, metrics),lookup);
-        cleanup.push(() => mounted?.release(keepWarm));
+          (event, result, metrics) => log.record(number, event, result, metrics),lookup,transferred);
+        cleanup.push(() => mounted?.release(keepWarm,keepComposition));
       } else if (product?.settings.enabled) {
         update({ product: "A/C 诊断期间使用原生会话" });
       }
@@ -355,11 +367,14 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       log.record(number, "rollback", 3);
       throw error;
     }
-    function releaseAll(warm = false) {
+    function releaseAll(warm = false, transfer = false) {
+      const carry=transfer?mounted?.handoff():undefined;
+      keepComposition=!!carry;
       keepWarm = warm;
       for (const release of cleanup.splice(0).reverse()) {
         try { release(); } catch { log.record(number, "exception", 3); }
       }
+      return carry;
     }
     return { root, owner, manager, disarm, number, stop: releaseAll };
   }

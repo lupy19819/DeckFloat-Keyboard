@@ -79,6 +79,43 @@ try {
  await page.evaluate(()=>{document.querySelector('#MainMenu-Menu').remove();window.owner.MenuStore.GetOpenSideMenu=()=>0;window.closeKeyboard();});
  await custom.waitFor({state:'detached'});
  console.log('PASS RC13 same-document composition, opacity, sidebar Chinese/English, collision and restoration');
+ // Independent document and independent virtual keyboard manager; only the engine
+ // session is shared. Simulate Steam's active window changing.
+ await page.evaluate(()=>{window.product({layout:'t9'});window.openKeyboard();});
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ await page.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('.df-composing')?.textContent==='64');
+ const openCount=await page.evaluate(()=>window.openCount),closeCount=await page.evaluate(()=>window.closedTokens.length);
+ await page.evaluate(()=>{
+  const frame=document.createElement('iframe');frame.id='secondWindow';frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;border:0;z-index:10000';document.body.append(frame);
+  const d=frame.contentDocument;d.body.style.margin='0';d.body.innerHTML='<input id="secondText"><div id="layer"><div id="virtual keyboard"><section role="grid"></section></div></div>';
+  const grid=d.querySelector('[role=grid]');grid.style.cssText='position:absolute;bottom:0;width:100%;height:200px;display:grid;grid-template-columns:repeat(5,1fr)';
+  for(const ch of 'qwertasdfg'){const b=d.createElement('button');b.dataset.key=ch;b.dataset.keyRow='0';b.dataset.keyCol='0';b.textContent=ch;grid.append(b);}
+  const second={BrowserWindow:frame.contentWindow,MainRunningAppID:7,History:{location:{pathname:'/keyboard'}},MenuStore:{GetOpenSideMenu:()=>0},
+   VirtualKeyboardManager:{IsShowingVirtualKeyboard:{Value:true},IsVirtualKeyboardModal:{Value:true},HandleVirtualKeyDown(value){d.querySelector('#secondText').value+=value;}}};
+  window.secondOwner=second;window.SteamUIStore.WindowStore.SteamUIWindows.push(second);window.SteamUIStore.ActiveWindowInstance=second;
+  frame.contentWindow.focus();d.querySelector('#secondText').focus();window.event('focus');
+ });
+ const second=page.frameLocator('#secondWindow');
+ await second.locator('.df-t9:not([aria-busy])').waitFor();
+ assert.equal(await second.locator('.df-composing').textContent(),'64');
+ assert.equal(await page.evaluate(()=>window.openCount),openCount);
+ assert.equal(await page.evaluate(()=>window.closedTokens.length),closeCount);
+ await second.getByRole('button',{name:'你',exact:true}).tap();
+ await second.locator('#secondText').evaluate(el=>{if(el.value!=='你')throw Error('wrong cross-window recipient: '+el.value)});
+ assert.equal(await page.locator('#target').inputValue(),'');
+ await second.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await second.getByRole('button',{name:'你',exact:true}).waitFor();
+ await page.evaluate(()=>{window.SteamUIStore.ActiveWindowInstance=window.owner;document.querySelector('#secondWindow').style.pointerEvents='none';document.querySelector('#target').focus();window.event('focus');});
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ assert.equal(await page.locator('.df-composing').textContent(),'64');
+ assert.equal(await page.evaluate(()=>window.openCount),openCount);
+ await page.evaluate(()=>{document.querySelector('#secondWindow').remove();window.SteamUIStore.WindowStore.SteamUIWindows=[window.owner];});
+ await page.getByRole('button',{name:'你',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('#target').value==='你');
+ await page.evaluate(()=>window.closeKeyboard());await page.locator('.df-t9').waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>window.closedTokens.length),closeCount+1);
+ console.log('PASS RC13 multi-document native manager handoff, single engine and final close');
  await page.evaluate(()=>window.probes.stop());assert.deepEqual(errors,[]);
  console.log('PASS RC4 pre-paint recognition, deferred start, user fallback, timeout, late reply, missing runtime');
 }finally{await browser.close()}
