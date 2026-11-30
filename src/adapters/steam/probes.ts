@@ -2,6 +2,7 @@ import { mountProduct } from "../../product/panel.ts";
 import type { Product } from "../../product/panel.ts";
 import type { CompositionSession } from "../../product/composition.ts";
 import { bindTarget } from "../../product/target.ts";
+import { openMenu } from "./sidebars.ts";
 import { keyboardRoot, nonSecretTarget, submitSample } from "./contract.ts";
 import type { Owner, SteamHost } from "./contract.ts";
 import { createLog, rectNumbers } from "../../diagnostics/log.ts";
@@ -31,6 +32,8 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
   let transientUntil = 0;
   let sessionNumber = 0;
   let session: ReturnType<typeof startSession> | undefined;
+  let retained: {state:CompositionSession;owner:Owner;app:number|undefined;menu:number|undefined;timer:number;closed:boolean}|undefined;
+  const handoffMs=900;
   const observers = new Map<Document, { observer: MutationObserver; lifetime: AbortController }>();
   type ObserverWindow = Window & { MutationObserver: typeof MutationObserver };
   const subscribers = new Set<() => void>();
@@ -67,6 +70,31 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
 
   function getOwner() {
     return host.SteamUIStore?.ActiveWindowInstance;
+  }
+  function dropRetained(warm=false) {
+    const old=retained; retained=undefined;
+    if(!old) return;
+    host.clearTimeout(old.timer);
+    const work=old.state.close(warm);
+    void work?.catch(()=>{});
+  }
+  function compatibleApp(app:number|undefined, owner:Owner) {
+    const next=owner.MainRunningAppID;
+    return !app||!next||app===next;
+  }
+  function transitionEvidence(owner:Owner,menu:number|undefined) {
+    const next=getOwner();
+    return !!(next&&next!==owner) || openMenu(host,owner)!==menu;
+  }
+  function parkComposition(reason:number,closed=false) {
+    const old=session;
+    if(!old) return;
+    const app=old.owner.MainRunningAppID,menu=old.menuAtMount;
+    const carry=endSession(reason,true);
+    if(!carry) return;
+    dropRetained();
+    const timer=host.setTimeout(()=>dropRetained(closed),handoffMs);
+    retained={state:carry,owner:old.owner,app,menu,timer,closed};
   }
 
   // Fast-track a recognized keyboard before the next paint, never unknown structures.
@@ -142,12 +170,29 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
         // eligible destination. Never retain composition across explicit close,
         // suspend, unknown targets, or a different running game.
         const eligible=!!(owner&&root&&product?.settings.layout==="t9"&&!rejected.has(root)&&
-          !nativeSuspended&&isOpen(session.owner)&&
-          (session.owner.MainRunningAppID===owner.MainRunningAppID || !session.owner.MainRunningAppID || !owner.MainRunningAppID)&&
+          !nativeSuspended&&compatibleApp(session.owner.MainRunningAppID,owner)&&
           bindTarget(host,owner,root).read());
-        transfer=endSession(session.owner !== owner ? 2 : !open ? 1 : root ? 3 : 4,eligible);
+        const reason=session.owner !== owner ? 2 : !open ? 1 : root ? 3 : 4;
+        if(eligible) transfer=endSession(reason,true);
+        else if(!nativeSuspended&&product?.settings.layout==="t9"&&
+          (!owner||compatibleApp(session.owner.MainRunningAppID,owner))&&
+          (isOpen(session.owner)||transitionEvidence(session.owner,session.menuAtMount))) parkComposition(reason,!isOpen(session.owner));
+        else endSession(reason);
       } else transientUntil = 0;
+      if(retained && (nativeSuspended||product?.settings.layout!=="t9"||(owner&&!compatibleApp(retained.app,owner)))) dropRetained();
       if (owner && root && !session && !rejected.has(root)) {
+        if(retained) {
+          const binding=bindTarget(host,owner,root);
+          if(binding.sensitive()) dropRetained();
+          const safe=!!binding.read();
+          // An explicit close followed by a fresh open on the original target is not a handoff.
+          if(retained) {
+            const changed=owner!==retained.owner||openMenu(host,owner)!==retained.menu;
+            if(safe && (!retained.closed||changed)) { host.clearTimeout(retained.timer);transfer=retained.state;retained=undefined; }
+            else if(!safe) { update({session:"等待有效输入目标"}); return; }
+            else dropRetained();
+          }
+        }
         try {
           session = startSession(owner, root,transfer);
         } catch {
@@ -165,6 +210,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     } catch {
       log.record(current(), "exception", 1);
       endSession(6);
+      dropRetained();
       update({ session: "原生接口读取失败" });
     }
   }
@@ -204,6 +250,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     const doc = root.ownerDocument;
     const win = doc.defaultView!;
     const manager = owner.VirtualKeyboardManager;
+    const menuAtMount=openMenu(host,owner);
     const lifetime = new AbortController();
     const { signal } = lifetime;
     const cleanup: Array<() => void> = [() => lifetime.abort()];
@@ -271,7 +318,12 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
         log.record(number, "request", open ? 4 : 5);
         if (!open) {
           submitted.delete(root);
-          if (session?.number === number) endSession(1);
+          if (session?.number === number) {
+            // A visibility loss can precede the destination CEF window. Park
+            // briefly only if the menu or owner actually changed.
+            if(product?.settings.layout==="t9"&&transitionEvidence(owner,menuAtMount)) parkComposition(1,true);
+            else endSession(1);
+          }
         }
         invalidate();
       });
@@ -376,7 +428,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       }
       return carry;
     }
-    return { root, owner, manager, disarm, number, stop: releaseAll };
+    return { root, owner, manager, menuAtMount, disarm, number, stop: releaseAll };
   }
 
   function purgeIdle() {
@@ -403,12 +455,14 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
     const ui = host.SteamClient?.UI;
     const note = (event: "focus" | "request" | "window", result: number) => () => {
       log.record(current(), event, result);
+      if(event==="request"&&result===3&&retained&&!transitionEvidence(retained.owner,retained.menu)) dropRetained(true);
       if (event === "request" && (result === 1 || result === 2) && fastMount()) return;
       invalidate();
     };
     const register = [
       () => host.SteamClient?.System?.RegisterForOnSuspendRequest?.(() => {
         nativeSuspended = true;
+        dropRetained();
         purgeIdle();
         log.record(current(), "power", 1);
         endSession(7);
@@ -416,6 +470,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       }),
       () => host.SteamClient?.System?.RegisterForOnResumeFromSuspend?.(() => {
         nativeSuspended = false;
+        dropRetained();
         log.record(current(), "power", 2);
         endSession(7);
         invalidate();
@@ -438,6 +493,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
   function stop() {
     if (stopped) return;
     stopped = true;
+    dropRetained();
     endSession(8);
     purgeIdle();
     disconnect();
@@ -474,6 +530,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       options = next;
       product = nextProduct;
       rejected = new WeakSet();
+      dropRetained();
       endSession(5);
       purgeIdle();
       if (!active(next, product)) {

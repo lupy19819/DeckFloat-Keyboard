@@ -153,10 +153,10 @@
     event("visible", true);
     event("open");
   };
-  window.closeKeyboard = ({ retain = false } = {}) => {
+  window.closeKeyboard = ({ retain = false, dismiss = true } = {}) => {
     owner.VirtualKeyboardManager.IsShowingVirtualKeyboard.Value = false;
     event("visible", false);
-    event("close");
+    if(dismiss) event("close");
     if (!retain) layer.replaceChildren();
   };
 </script>

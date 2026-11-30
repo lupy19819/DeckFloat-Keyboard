@@ -6,7 +6,7 @@ export function openMenu(host:SteamHost, owner:Owner):number|undefined {
   try {
     const store=host.SteamUIStore as (SteamHost["SteamUIStore"] & {m_WindowStore?:WindowStore})|undefined;
     const main=store?.WindowStore?.GamepadUIMainWindowInstance??store?.m_WindowStore?.GamepadUIMainWindowInstance;
-    return main?.MenuStore?.GetOpenSideMenu?.()??main?.m_MenuStore?.m_eOpenSideMenu??owner.MenuStore?.GetOpenSideMenu?.();
+    return main?.MenuStore?.GetOpenSideMenu?.()??main?.m_MenuStore?.m_eOpenSideMenu??(main?.MenuStore as {m_eOpenSideMenu?:number}|undefined)?.m_eOpenSideMenu??owner.MenuStore?.GetOpenSideMenu?.()??owner.m_MenuStore?.m_eOpenSideMenu;
   } catch { return undefined; }
 }
 const names:Record<number,string>={1:"MainMenu",2:"QuickAccess"};

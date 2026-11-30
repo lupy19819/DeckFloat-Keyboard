@@ -116,6 +116,43 @@ try {
  await page.evaluate(()=>window.closeKeyboard());await page.locator('.df-t9').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>window.closedTokens.length),closeCount+1);
  console.log('PASS RC13 multi-document native manager handoff, single engine and final close');
+ // Real transition sequence: the source closes before destination keyboard exists.
+ await page.evaluate(()=>{window.openKeyboard();});
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ await page.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('.df-composing')?.textContent==='64');
+ const parkOpens=await page.evaluate(()=>window.openCount);
+ const parkCloses=await page.evaluate(()=>window.closedTokens.length);
+ await page.evaluate(()=>{window.owner.MenuStore.GetOpenSideMenu=()=>2;window.closeKeyboard({dismiss:false});});
+ await page.locator('.df-t9').waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>window.closedTokens.length),parkCloses);
+ await page.waitForTimeout(150);
+ await page.evaluate(()=>{
+   const menu=document.createElement('section');menu.id='QuickAccess-Menu';menu.style.cssText='position:fixed;right:0;top:0;width:280px;height:100%;z-index:5000';menu.innerHTML='<input id="parkTarget">';document.body.append(menu);
+   window.openKeyboard();document.querySelector('#parkTarget').focus();window.event('focus');
+ });
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ assert.equal(await page.locator('.df-composing').textContent(),'64');
+ assert.equal(await page.evaluate(()=>window.openCount),parkOpens);
+ await page.getByRole('button',{name:'你',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('#parkTarget').value==='你');
+ await page.evaluate(()=>{document.querySelector('#QuickAccess-Menu').remove();window.owner.MenuStore.GetOpenSideMenu=()=>0;window.closeKeyboard();});
+ await page.locator('.df-t9').waitFor({state:'detached'});
+ await page.waitForFunction(n=>window.closedTokens.length===n+1,parkCloses);
+ // New independent keyboard after expiration must never inherit old text.
+ await page.evaluate(()=>{window.openKeyboard();});
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ await page.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('.df-composing')?.textContent==='64');
+ const expired=await page.evaluate(()=>window.closedTokens.length);
+ await page.evaluate(()=>{window.owner.MenuStore.GetOpenSideMenu=()=>2;window.closeKeyboard({dismiss:false});});
+ await page.waitForFunction(n=>window.closedTokens.length===n+1,expired);
+ await page.evaluate(()=>{window.owner.MenuStore.GetOpenSideMenu=()=>0;window.openKeyboard();});
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ assert.equal(await page.locator('.df-composing').textContent(),'中文 · 九键');
+ await page.evaluate(()=>window.closeKeyboard());
+ await page.locator('.df-t9').waitFor({state:'detached'});
+ console.log('PASS RC13 delayed native handoff, bounded retention, expiration and fresh session');
  await page.evaluate(()=>window.probes.stop());assert.deepEqual(errors,[]);
  console.log('PASS RC4 pre-paint recognition, deferred start, user fallback, timeout, late reply, missing runtime');
 }finally{await browser.close()}

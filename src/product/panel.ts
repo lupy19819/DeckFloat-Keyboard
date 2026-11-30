@@ -1,5 +1,6 @@
 import { bindGeometry, makeEdges } from "./geometry.ts";
 import { measureSidebars, openMenu } from "../adapters/steam/sidebars.ts";
+import { peelInPageBackdrop } from "../adapters/steam/presentation.ts";
 import type { ClassLookup } from "../adapters/steam/presentation.ts";
 import { bindTarget } from "./target.ts";
 import { emptyContext, keypad } from "./t9.ts";
@@ -129,6 +130,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   let auditFrame: number | undefined;
   const win = doc.defaultView!;
   let stopped = false;
+  let restoreBackdrop:(()=>void)|undefined;
   let custom = false;
   let captureMode: (()=>void)|undefined;
   let recheck: (() => void) | undefined;
@@ -147,6 +149,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     if (startupTimer !== undefined) win.clearTimeout(startupTimer);
     if (auditFrame !== undefined) win.cancelAnimationFrame(auditFrame);
     shell.remove();
+    restoreBackdrop?.();
     style.remove();
     root.removeAttribute("data-df-owned-hidden");
     root.removeAttribute("data-df-native");
@@ -211,6 +214,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
   }
 
   try {
+    if(!native) restoreBackdrop=peelInPageBackdrop(root,lookup)?.stop;
     doc.head.append(style);
     if (native) {
       const sourceWidth = root.offsetWidth, sourceHeight = root.offsetHeight;
