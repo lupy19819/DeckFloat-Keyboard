@@ -63,3 +63,16 @@ class CredentialTests(unittest.TestCase):
                 with patch.object(c, 'openssl', side_effect=error):
                     self.assertEqual(session.begin(), {'status':status})
                     self.assertIsNone(session.pending)
+
+    def test_network_failures_preserve_existing_token(self):
+        import ssl, socket
+        from urllib.error import URLError
+        with tempfile.TemporaryDirectory() as directory, patch.object(c, 'credential_path', return_value=Path(directory)/'github-token'):
+            path = c.credential_path()
+            path.write_text('old')
+            for error, status in [(URLError(ssl.SSLCertVerificationError(1,'test')), 'net_cert'),
+                                  (URLError(socket.gaierror(-2,'test')), 'net_dns'),
+                                  (TimeoutError(), 'net_timeout')]:
+                with patch.object(c, 'request', side_effect=error):
+                    self.assertEqual(c.save_token(FAKE), {'status':status})
+                    self.assertEqual(path.read_text(), 'old')

@@ -1,7 +1,7 @@
 export type Challenge = { status: string; id?: string; publicKey?: string };
 export type CredentialResult = { status: string };
 const beginFailures = new Set(["environment", "openssl_missing", "openssl_timeout", "openssl_keygen"]);
-const saveResults = new Set(["saved", "format", "auth", "rate", "network", "permissions", "environment", "storage", "expired", "decrypt", "openssl_timeout"]);
+const saveResults = new Set(["saved", "format", "auth", "rate", "network", "permissions", "environment", "storage", "expired", "decrypt", "openssl_timeout", "net_cert", "net_tls", "net_dns", "net_timeout", "net_connect", "net_proxy", "net_http", "net_response"]);
 export async function importCredential(value: string, crypto: Crypto | undefined,
   begin: () => Promise<Challenge>, save: (id: string, encrypted: string) => Promise<CredentialResult>): Promise<CredentialResult> {
   const token = value.trim();

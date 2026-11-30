@@ -78,3 +78,25 @@ class UpdateTests(unittest.TestCase):
         for code,headers,status in [(404,{},'auth'),(403,{'X-RateLimit-Remaining':'0'},'rate'),(429,{},'rate'),(500,{},'network')]:
             with patch.object(u,'request',side_effect=HTTPError(u.API,code,'',headers,None)),patch.object(u,'token',return_value=''):
                 self.assertEqual(u.check()['status'],status)
+
+    def test_verified_tls_context_ignores_invalid_ca_environment(self):
+        import ssl
+        with patch.dict(os.environ, {'SSL_CERT_FILE': '/nonexistent/ca.pem', 'SSL_CERT_DIR': '/nonexistent'}):
+            context = u.verified_https_context()
+            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(context.check_hostname)
+            self.assertGreater(context.cert_store_stats()['x509_ca'], 0)
+            self.assertEqual(os.environ['SSL_CERT_FILE'], '/nonexistent/ca.pem')
+
+    def test_network_error_codes(self):
+        import ssl, socket, errno
+        from urllib.error import URLError
+        for error, status in [
+            (ssl.SSLCertVerificationError(1, 'dummy'), 'net_cert'),
+            (ssl.SSLError(1, 'dummy'), 'net_tls'),
+            (socket.gaierror(-2, 'dummy'), 'net_dns'),
+            (TimeoutError(), 'net_timeout'),
+            (OSError(errno.ENETUNREACH, 'dummy'), 'net_connect'),
+        ]:
+            self.assertEqual(u.network_failure(URLError(error)), status)
+            self.assertEqual(u.network_failure(error), status)

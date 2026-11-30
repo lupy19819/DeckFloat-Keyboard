@@ -32,7 +32,7 @@ test("credential failures preserve safe stage codes; no raw error leaks",async()
   const keys=await crypto.subtle.generateKey({name:"RSA-OAEP",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["encrypt","decrypt"]);
   const publicKey=Buffer.from(await crypto.subtle.exportKey("spki",keys.publicKey)).toString("base64");
   const begin=async()=>({status:"ready",id:"test",publicKey});
-  for(const status of ["decrypt","storage","permissions","network","auth","rate","expired"]) {
+  for(const status of ["decrypt","storage","permissions","network","auth","rate","expired","net_cert","net_tls","net_dns","net_timeout","net_connect","net_proxy","net_http","net_response"]) {
     assert.deepEqual(await importCredential(fake,crypto,begin,async()=>({status})),{status});
   }
   assert.deepEqual(await importCredential(fake,crypto,begin,blocked),{status:"save_rpc"});

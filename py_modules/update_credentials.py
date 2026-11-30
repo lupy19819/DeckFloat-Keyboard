@@ -12,9 +12,9 @@ import time
 import urllib.error
 
 try:
-    from plugin_updates import API, request
+    from plugin_updates import API, request, network_failure
 except ModuleNotFoundError:
-    from py_modules.plugin_updates import API, request
+    from py_modules.plugin_updates import API, request, network_failure
 
 OPENSSL = '/usr/bin/openssl'
 TOKEN = re.compile(r'github_pat_[A-Za-z0-9_]{20,179}\Z')
@@ -55,9 +55,15 @@ def save_token(value):
     except urllib.error.HTTPError as e:
         if e.code == 429 or (e.code == 403 and e.headers and e.headers.get('X-RateLimit-Remaining') == '0'):
             return {'status': 'rate'}
-        return {'status': 'auth' if e.code in (401, 403, 404) else 'network'}
-    except (OSError, ValueError, TypeError):
-        return {'status': 'network'}
+        if e.code in (401, 403, 404):
+            return {'status': 'auth'}
+        if e.code == 407:
+            return {'status': 'net_proxy'}
+        return {'status': 'net_http'}
+    except OSError as e:
+        return {'status': network_failure(e)}
+    except (ValueError, TypeError):
+        return {'status': 'net_response'}
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         info = path.parent.lstat()

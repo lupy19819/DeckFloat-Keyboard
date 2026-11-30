@@ -1,3 +1,7 @@
+## v0.1.12-m1-rc.11
+
+- Explicit verified CA context for GitHub HTTPS and redacted network diagnostics.
+
 ## v0.1.11-m1-rc.10
 
 - Sanitize system OpenSSL subprocess environment and expose redacted credential failure stages.

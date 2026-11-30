@@ -5,6 +5,9 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import ssl
+import socket
+import errno
 import tempfile
 import urllib.error
 import urllib.parse
@@ -47,11 +50,54 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def verified_https_context():
+    # Frozen Decky builds can inherit unusable SSL_CERT_FILE/SSL_CERT_DIR.
+    # Use trusted system or packaged CA bundles explicitly, without disabling
+    # certificate or hostname verification or changing global environment.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    bundles = ['/etc/ssl/certs/ca-certificates.crt',
+               '/etc/ssl/cert.pem',
+               '/etc/pki/tls/certs/ca-bundle.crt']
+    try:
+        import certifi
+        bundles.append(certifi.where())
+    except (ImportError, OSError):
+        pass
+    loaded = False
+    for bundle in dict.fromkeys(bundles):
+        try:
+            if Path(bundle).is_file():
+                context.load_verify_locations(cafile=bundle)
+                loaded = True
+        except (OSError, ssl.SSLError):
+            continue
+    if not loaded:
+        context.load_default_certs(ssl.Purpose.SERVER_AUTH)
+    return context
+
+
+def network_failure(error):
+    # Never return raw exception text or URLs from credential requests.
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return 'net_cert'
+    if isinstance(reason, ssl.SSLError):
+        return 'net_tls'
+    if isinstance(reason, socket.gaierror):
+        return 'net_dns'
+    if isinstance(reason, TimeoutError):
+        return 'net_timeout'
+    if isinstance(reason, OSError):
+        if reason.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ECONNREFUSED, errno.ECONNRESET):
+            return 'net_connect'
+    return 'network'
+
+
 def request(url, credential='', binary=False):
     headers = {'User-Agent': 'DeckFloat-Keyboard', 'Accept': 'application/octet-stream' if binary else 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
     if credential:
         headers['Authorization'] = 'Bearer ' + credential
-    opener = urllib.request.build_opener(NoRedirect())
+    opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=verified_https_context()))
     try:
         response = opener.open(urllib.request.Request(url, headers=headers), timeout=15)
     except urllib.error.HTTPError as e:
