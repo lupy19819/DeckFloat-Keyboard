@@ -1,3 +1,7 @@
+## v0.1.11-m1-rc.10
+
+- Sanitize system OpenSSL subprocess environment and expose redacted credential failure stages.
+
 ## v0.1.10-m1-rc.9
 
 - Replace controlled credential TextField with a scoped, visually masked native input; test silent paste and cleanup.

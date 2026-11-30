@@ -39,3 +39,27 @@ class CredentialTests(unittest.TestCase):
             self.assertEqual(path.read_text(),'old')
             session=c.CredentialSession()
             self.assertEqual(session.save('bogus','bad')['status'],'expired')
+
+    def test_system_openssl_does_not_inherit_frozen_libraries(self):
+        polluted = {'LD_LIBRARY_PATH': '/tmp/_MEItest', 'LD_LIBRARY_PATH_ORIG': '/tmp/old',
+                    'LD_PRELOAD': '/tmp/poison.so', 'OPENSSL_CONF': '/nonexistent',
+                    'OPENSSL_MODULES': '/tmp/_MEItest', 'OPENSSL_ENGINES': '/tmp/_MEItest'}
+        with patch.dict(os.environ, polluted):
+            original = subprocess.run
+            with patch.object(c.subprocess, 'run', wraps=original) as run:
+                self.assertIn(b'OpenSSL', c.openssl(['version']))
+                for name in polluted:
+                    self.assertNotIn(name, run.call_args.kwargs['env'])
+                    self.assertEqual(os.environ[name], polluted[name])
+
+    def test_challenge_failure_codes(self):
+        session = c.CredentialSession()
+        with patch.object(c, 'credential_path', side_effect=ValueError()):
+            self.assertEqual(session.begin(), {'status':'environment'})
+        with patch.object(c, 'credential_path', return_value=Path('/tmp/test-token')):
+            for error, status in [(FileNotFoundError(), 'openssl_missing'),
+                                  (subprocess.TimeoutExpired('openssl', 12), 'openssl_timeout'),
+                                  (subprocess.CalledProcessError(1, 'openssl'), 'openssl_keygen')]:
+                with patch.object(c, 'openssl', side_effect=error):
+                    self.assertEqual(session.begin(), {'status':status})
+                    self.assertIsNone(session.pending)

@@ -135,14 +135,39 @@ export default definePlugin(() => {
       const value = field.value;
       if (!validCredential(value)) { setCredentialMessage("令牌格式不正确"); return; }
       const entryCrypto = field.ownerDocument.defaultView?.crypto ?? host.crypto;
-      field.value = "";
-      setEntryState("empty");
+      // Keep the masked value for an explicit retry on failure; clear on
+      // successful save or unmount via the field observer.
       credentialBusy = true; setSavingCredential(true); setCredentialMessage("正在验证仓库读取权限…");
       try {
         const result = await importCredential(value, entryCrypto, credentialBegin, credentialSave);
-        const labels: Record<string,string> = {saved:"授权已保存，可以检查更新", format:"令牌格式不正确，请使用 github_pat_ 开头的 Fine-grained Token", auth:"GitHub 拒绝访问，请核对仓库范围和 Contents 读取权限", network:"网络连接失败，原授权未修改", crypto:"此 Steam 界面不支持安全加密，请使用旧的本地配置方式", permissions:"本地授权目录权限不正确，原授权未修改", expired:"本次授权已超时，请重新粘贴"};
-        setCredentialMessage(labels[result.status] ?? "无法安全保存授权，原授权未修改");
-        if (result.status === "saved") { setShowCredential(false); await updateFlow.check(); }
+        const labels: Record<string,string> = {
+          saved:"授权已保存，可以检查更新",
+          format:"令牌格式不正确",
+          auth:"GitHub 拒绝访问，请核对仓库范围、有效期和 Contents 读取权限 [AUTH]",
+          rate:"GitHub 请求限流 [RATE]",
+          network:"连接 GitHub 失败，原授权未修改 [NET]",
+          crypto:"当前 Steam 界面不支持 WebCrypto [CRYPTO]",
+          environment:"Decky 普通用户或主目录环境异常 [ENV]",
+          openssl_missing:"系统 OpenSSL 不存在 [SSL-MISSING]",
+          openssl_timeout:"OpenSSL 操作超时 [SSL-TIME]",
+          openssl_keygen:"系统 OpenSSL 无法生成密钥 [SSL-KEY]",
+          begin_rpc:"后端密钥请求失败 [RPC-BEGIN]",
+          begin_response:"后端密钥返回异常 [KEY-RESPONSE]",
+          encrypt:"前端 RSA 加密失败 [ENCRYPT]",
+          decrypt:"后端 RSA 解密失败 [DECRYPT]",
+          permissions:"本地授权目录权限不正确 [PERM]",
+          storage:"本地授权写入失败 [STORAGE]",
+          expired:"本次加密会话已过期，可重试 [EXPIRED]",
+          save_rpc:"后端保存请求未确认，请先检查更新 [RPC-SAVE]",
+          save_response:"后端保存结果无法确认，请先检查更新 [SAVE-RESPONSE]",
+        };
+        setCredentialMessage(labels[result.status] ?? "授权结果无法确认 [UNKNOWN]");
+        if (result.status === "saved") {
+          if (tokenInput() === field) field.value = "";
+          setEntryState("empty");
+          setShowCredential(false);
+          await updateFlow.check();
+        }
       } finally { credentialBusy=false; setSavingCredential(false); }
     }
     async function removeCredential() {

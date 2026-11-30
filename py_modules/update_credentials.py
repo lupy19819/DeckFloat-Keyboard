@@ -28,9 +28,16 @@ def credential_path():
 
 
 def openssl(args, data=None, pass_fds=()):
+    # Decky Loader is frozen with PyInstaller. Its bundled libcrypto/libssl
+    # must not be inherited by the system openssl executable (Decky #729/#756).
+    # Only this child receives a clean library/provider environment.
+    env = os.environ.copy()
+    for name in ('LD_LIBRARY_PATH', 'LD_LIBRARY_PATH_ORIG', 'LD_PRELOAD',
+                 'LD_AUDIT', 'OPENSSL_CONF', 'OPENSSL_CONF_INCLUDE', 'OPENSSL_MODULES', 'OPENSSL_ENGINES'):
+        env.pop(name, None)
     return subprocess.run([OPENSSL, *args], input=data, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, check=True, timeout=12,
-                          pass_fds=pass_fds).stdout
+                          pass_fds=pass_fds, env=env).stdout
 
 
 def save_token(value):
@@ -38,10 +45,20 @@ def save_token(value):
         return {'status': 'format'}
     try:
         path = credential_path()
+    except (OSError, ValueError):
+        return {'status': 'environment'}
+    try:
         # Verify only the fixed repository. The UI asks the user to grant Contents read-only.
         result = json.loads(request(API + '/releases?per_page=1', value))
         if not isinstance(result, list):
             return {'status': 'auth'}
+    except urllib.error.HTTPError as e:
+        if e.code == 429 or (e.code == 403 and e.headers and e.headers.get('X-RateLimit-Remaining') == '0'):
+            return {'status': 'rate'}
+        return {'status': 'auth' if e.code in (401, 403, 404) else 'network'}
+    except (OSError, ValueError, TypeError):
+        return {'status': 'network'}
+    try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         info = path.parent.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
@@ -61,12 +78,10 @@ def save_token(value):
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
         return {'status': 'saved'}
-    except urllib.error.HTTPError as e:
-        return {'status': 'auth' if e.code in (401, 403, 404) else 'network'}
-    except (urllib.error.URLError, TimeoutError):
-        return {'status': 'network'}
+    except PermissionError:
+        return {'status': 'permissions'}
     except (OSError, ValueError, TypeError):
-        return {'status': 'unavailable'}
+        return {'status': 'storage'}
 
 
 class CredentialSession:
@@ -77,13 +92,20 @@ class CredentialSession:
         self.pending = None
         try:
             credential_path()
+        except (OSError, ValueError):
+            return {'status': 'environment'}
+        try:
             private = openssl(['genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048'])
             public = openssl(['pkey', '-pubout', '-outform', 'DER'], private)
             challenge = secrets.token_hex(16)
             self.pending = (challenge, time.monotonic() + 60, private)
             return {'status': 'ready', 'id': challenge, 'publicKey': base64.b64encode(public).decode('ascii')}
+        except FileNotFoundError:
+            return {'status': 'openssl_missing'}
+        except subprocess.TimeoutExpired:
+            return {'status': 'openssl_timeout'}
         except (OSError, ValueError, subprocess.SubprocessError):
-            return {'status': 'unavailable'}
+            return {'status': 'openssl_keygen'}
 
     def save(self, challenge, encrypted):
         pending = self.pending
@@ -103,8 +125,10 @@ class CredentialSession:
                                  '-pkeyopt', 'rsa_padding_mode:oaep', '-pkeyopt', 'rsa_oaep_md:sha256',
                                  '-pkeyopt', 'rsa_mgf1_md:sha256'], ciphertext, (key.fileno(),)).decode('ascii')
             return save_token(value)
+        except subprocess.TimeoutExpired:
+            return {'status': 'openssl_timeout'}
         except (OSError, ValueError, subprocess.SubprocessError):
-            return {'status': 'format'}
+            return {'status': 'decrypt'}
 
     def clear(self):
         self.pending = None

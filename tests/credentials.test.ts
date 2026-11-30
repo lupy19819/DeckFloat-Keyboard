@@ -20,5 +20,21 @@ test("no plaintext fallback when secure crypto unavailable or key malformed",asy
   assert.equal((await importCredential(fake,undefined,begin,save)).status,"crypto");
   assert.equal((await importCredential("ghp_wrong",crypto,begin,save)).status,"format");
   assert.equal(calls,0);
-  assert.equal((await importCredential(fake,crypto,begin,save)).status,"unavailable");
+  assert.equal((await importCredential(fake,crypto,begin,save)).status,"encrypt");
+});
+test("credential failures preserve safe stage codes; no raw error leaks",async()=>{
+  const blocked=async()=>{throw Error(fake)};
+  for(const status of ["environment","openssl_missing","openssl_timeout","openssl_keygen"]) {
+    assert.deepEqual(await importCredential(fake,crypto,async()=>({status}),blocked),{status});
+  }
+  assert.deepEqual(await importCredential(fake,crypto,blocked,blocked),{status:"begin_rpc"});
+  assert.deepEqual(await importCredential(fake,crypto,async()=>({status:fake}),blocked),{status:"begin_response"});
+  const keys=await crypto.subtle.generateKey({name:"RSA-OAEP",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["encrypt","decrypt"]);
+  const publicKey=Buffer.from(await crypto.subtle.exportKey("spki",keys.publicKey)).toString("base64");
+  const begin=async()=>({status:"ready",id:"test",publicKey});
+  for(const status of ["decrypt","storage","permissions","network","auth","rate","expired"]) {
+    assert.deepEqual(await importCredential(fake,crypto,begin,async()=>({status})),{status});
+  }
+  assert.deepEqual(await importCredential(fake,crypto,begin,blocked),{status:"save_rpc"});
+  assert.deepEqual(await importCredential(fake,crypto,begin,async()=>({status:fake})),{status:"save_response"});
 });
