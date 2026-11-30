@@ -334,16 +334,29 @@ try {
       await custom.getByRole("button",{name:"粘贴",exact:true}).tap();
       await page.waitForFunction(expected=>document.querySelector("#target").value===expected,oldValue+"/fixture clipboard");
       assert.equal(await page.evaluate(()=>window.pasteCount),1);
+      const protectedValue = await page.locator("#secret").inputValue();
+      const protectedCommands = await page.evaluate(() => window.imeCommands.length);
       await page.locator("#secret").focus();
       await custom.getByRole("button",{name:"粘贴",exact:true}).tap();
       assert.equal(await page.evaluate(()=>window.pasteCount),1);
+      assert.equal(await page.locator("#secret").inputValue(), protectedValue);
+      assert.equal(await page.evaluate(() => window.imeCommands.length), protectedCommands);
       await target.focus();
+      const resumedValue = await target.inputValue();
+      // The rejected password target invalidates the previous composition.
+      // The first valid key must clear the old engine context before entering a new digit.
+      await tap("1 分词");
+      await page.locator('.df-t9:not([aria-busy])').waitFor();
+      assert.deepEqual(await page.evaluate(n => window.imeCommands.slice(n).map(([, command]) => command), protectedCommands),
+        ["clear", "1"]);
+      assert.equal(await target.inputValue(), resumedValue);
       const commandsBefore = await page.evaluate(() => window.imeCommands.length);
-      for (const key of ["1 分词", "2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV", "9 WXYZ", "重输"]) {
+      for (const key of ["2 ABC", "3 DEF", "4 GHI", "5 JKL", "6 MNO", "7 PQRS", "8 TUV", "9 WXYZ", "重输"]) {
         await tap(key);
       }
+      await page.locator('.df-t9:not([aria-busy])').waitFor();
       assert.deepEqual(await page.evaluate(n => window.imeCommands.slice(n).map(([, command]) => command), commandsBefore),
-        [..."123456789", "clear"]);
+        [..."23456789", "clear"]);
       for (const [mode, text] of [
         ["123", "0123456789.-+，。/\\"],
         ["符", "，。？！：；、@#（）《》—"],
