@@ -122,6 +122,18 @@ export function peelInPageBackdrop(root: HTMLElement, lookup: ClassLookup | unde
 // flow in every Steam UI window, including a placeholder that does not contain
 // our active keyboard grid. Apply only exact keyboard module class selectors,
 // not generic layout or dialog selectors. Keep this style session-owned.
+// The host QAM placeholder is a separate layout constraint from the keyboard
+// Positioner. Reference: rnikoopour/steam-deck-full-size-menus,
+// Full-Screen-Menus/bigpicture.css (v1.5.4). Preserve width and transform.
+export function qamSelectors(lookup:ClassLookup|undefined) {
+  const safe=(x:string)=>/^[A-Za-z0-9_-]+$/.test(x);
+  const map=lookup?.(["ViewPlaceholder","Expanded","TabGroupPanel","Title"])??lookup?.(["ViewPlaceholder","FullHeight","Expanded"]);
+  const selectors=['[class*="quickaccessmenu_ViewPlaceholder_"]','._2orc8-PBheKd3BvuGXV6ZL'];
+  if(map?.ViewPlaceholder&&safe(map.ViewPlaceholder))selectors.unshift("."+map.ViewPlaceholder);
+  const full=['[class*="quickaccessmenu_FullHeight_"]','._3ud27mXUQy5QSuYeKNy5LF'];
+  if(map?.FullHeight&&safe(map.FullHeight))full.unshift("."+map.FullHeight);
+  return {selectors,full};
+}
 export function mountWindowOverlay(host:SteamHost,owner:Owner,doc:Document,lookup:ClassLookup|undefined) {
   const styles=new Map<Document,HTMLStyleElement>();
   let stopped=false,lastResolve=-Infinity,css="";
@@ -138,6 +150,8 @@ export function mountWindowOverlay(host:SteamHost,owner:Owner,doc:Document,looku
     const direct=pos.flatMap(a=>glass.map(b=>a+" > "+b));
     css=pos.join(",")+" { position:absolute!important; left:0!important; right:0!important; bottom:0!important; top:auto!important; z-index:6000; }\n"+
         direct.join(",")+" { opacity:0!important; pointer-events:none!important; }";
+    const qam=qamSelectors(lookup);
+    css+="\n"+qam.selectors.map(x=>x+qam.full.map(y=>":not("+y+")").join("")).join(",")+" { height:calc(100vh - var(--basicui-header-height, 0px))!important; }";
   }
   function sync() {
     if(stopped)return;

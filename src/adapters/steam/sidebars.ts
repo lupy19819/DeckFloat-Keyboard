@@ -1,5 +1,6 @@
 import type { Owner, SteamHost } from "./contract.ts";
 import type { Rect } from "../../product/avoidance.ts";
+import { qamSelectors } from "./presentation.ts";
 import type { ClassLookup } from "./presentation.ts";
 type WindowStore = { SteamUIWindows?: Owner[]; GamepadUIMainWindowInstance?: Owner };
 export function openMenu(host:SteamHost, owner:Owner):number|undefined {
@@ -14,7 +15,7 @@ function documents(host:SteamHost,owner:Owner,doc:Document) {
   const result=new Set([doc]);
   try { const main=host.SteamUIStore?.WindowStore?.GamepadUIMainWindowInstance?.BrowserWindow?.document; if(main) result.add(main); } catch {}
   for(const instance of [owner,...(host.SteamUIStore?.WindowStore?.SteamUIWindows??[])]) {
-    try { if(instance.BrowserWindow?.document) result.add(instance.BrowserWindow.document); } catch {/* closed view */}
+    try { const d=(instance.BrowserWindow??instance.m_BrowserWindow)?.document; if(d)result.add(d); } catch {/* closed view */}
   }
   return result;
 }
@@ -38,12 +39,9 @@ export function measureSidebars(host:SteamHost,owner:Owner,doc:Document,lookup?:
       if(other!==doc && (Math.abs(other.documentElement.clientWidth-w)>2||Math.abs(other.documentElement.clientHeight-h)>2)) continue;
       const elements=menuElements(other,menu);
       // The transformed host placeholder, not the popup viewport, exposes the visible QAM bounds.
-      if(menu===2 && lookup) {
-        const map=lookup(["ViewPlaceholder","Expanded","TabGroupPanel","Title"]);
-        if(map?.ViewPlaceholder) {
-          const found=Array.from(other.getElementsByClassName(map.ViewPlaceholder));
-          if(found.length===1) elements.unshift(found[0] as HTMLElement);
-        }
+      if(menu===2) {
+        const found=Array.from(other.querySelectorAll<HTMLElement>(qamSelectors(lookup).selectors.join(",")));
+        if(found.length===1) elements.unshift(found[0]);
       }
       for(const el of elements) {
         const style=win.getComputedStyle(el),r=el.getBoundingClientRect();

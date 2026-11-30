@@ -212,6 +212,36 @@ try {
  assert.equal(await layout.locator('[data-df-window-overlay]').count(),0);
  await page.evaluate(()=>{window.SteamUIStore.WindowStore.SteamUIWindows=[window.owner];document.querySelector('#layoutWindow').remove();});
  console.log('PASS RC15 independent CEF layout reservation release and restoration');
+ // RC16: QAM host placeholder itself clips a full-height menu. Test the
+ // exact upstream hash, preserved transform/width, and FullHeight exclusion.
+ await page.evaluate(()=>{
+   document.documentElement.style.setProperty('--basicui-header-height','40px');
+   const menu=document.createElement('section');menu.id='qamHost';
+   menu.className='_2orc8-PBheKd3BvuGXV6ZL';
+   menu.style.cssText='position:fixed;right:0;top:40px;width:280px;height:220px;overflow:hidden;transform:translateX(0px);z-index:5000';
+   menu.innerHTML='<div id="QuickAccess-Menu" style="height:500px;background:#345"><input id="qamText"><button id="qamBottom" style="position:absolute;bottom:10px;right:8px">底部操作</button></div>';
+   document.body.append(menu);
+   window.owner.MenuStore.GetOpenSideMenu=()=>2;
+   window.openKeyboard();document.querySelector('#qamText').focus();window.event('focus');
+ });
+ await page.locator('.df-t9:not([aria-busy])').waitFor();
+ const qam=page.locator('#qamHost');
+ assert.equal((await qam.boundingBox()).height,500);
+ assert.equal((await qam.boundingBox()).width,280);
+ assert.equal(await qam.evaluate(el=>getComputedStyle(el).transform),'matrix(1, 0, 0, 1, 0, 0)');
+ await page.waitForFunction(()=>document.querySelector('.df-t9').getBoundingClientRect().right<=680);
+ await page.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await page.getByRole('button',{name:'你',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('#qamText').value==='你');
+ await page.evaluate(()=>document.querySelector('#qamHost').classList.add('_3ud27mXUQy5QSuYeKNy5LF'));
+ assert.equal((await qam.boundingBox()).height,220);
+ await page.evaluate(()=>document.querySelector('#qamHost').classList.remove('_3ud27mXUQy5QSuYeKNy5LF'));
+ assert.equal((await qam.boundingBox()).height,500);
+ await page.evaluate(()=>window.closeKeyboard());
+ await page.locator('.df-t9').waitFor({state:'detached'});
+ assert.equal((await qam.boundingBox()).height,220);
+ await page.evaluate(()=>{document.querySelector('#qamHost').remove();document.documentElement.style.removeProperty('--basicui-header-height');window.owner.MenuStore.GetOpenSideMenu=()=>0;});
+ console.log('PASS RC16 QAM host height, preserved width and transform, input, avoidance and rollback');
  await page.evaluate(()=>window.probes.stop());assert.deepEqual(errors,[]);
  console.log('PASS RC4 pre-paint recognition, deferred start, user fallback, timeout, late reply, missing runtime');
 }finally{await browser.close()}
