@@ -68,3 +68,15 @@ class LinuxPadTest(unittest.TestCase):
             frame,changed=p.snapshot()
             self.assertTrue(changed);self.assertTrue(frame['buttons'][6]);self.assertEqual(frame['axes'][0],1)
             self.assertTrue(p.snapshot_mode)
+
+    def test_ally_physical_report(self):
+        import struct
+        from py_modules.linux_pad import ally_report
+        report=bytes([11])+struct.pack('<6H',65535,0,32768,32768,1023,0)+bytes([0x15,0x03,8])
+        f=ally_report(report)
+        self.assertEqual(f['axes'],[1,-1,0,0])
+        self.assertEqual([i for i,b in enumerate(f['buttons']) if b],[0,2,4,6,10,11,12,14])
+        self.assertIsNone(ally_report(report[:15]))
+        self.assertIsNone(ally_report(bytes(16)))
+        self.assertEqual(ally_report(report+b'\0'),f)
+        self.assertEqual(device_buttons(0x0b05,0x1b4c)[2:4],(0x133,0x134))

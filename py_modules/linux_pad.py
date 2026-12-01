@@ -35,7 +35,7 @@ def absinfo(fd,axis):
 def device_buttons(vendor,product,virtual=False):
     # xpad reports X as BTN_X/BTN_NORTH and Y as BTN_Y/BTN_WEST.
     # Steam's X360 virtual output and Microsoft's Xbox-compatible devices use this layout.
-    if (vendor==0x045e and not virtual) or (vendor,product)==(0x28de,0x11ff):
+    if (vendor==0x045e and not virtual) or (vendor,product) in {(0x28de,0x11ff),(0x0b05,0x1b4c)}:
         return BUTTONS[:2]+(0x133,0x134)+BUTTONS[4:]
     return BUTTONS
 
@@ -87,6 +87,7 @@ class Pad:
         # Use only for identified ASUS/Xbox-compatible complete gamepads.
         now=time.monotonic()
         if not self.snapshot_allowed or now-self.last_event<.15 or now-self.last_snapshot<.025:return None
+        if self.event_count and not self.snapshot_mode:return None
         self.last_snapshot=now
         old=self.latest
         self.pressed=bits(self.fd,0x18,96)
@@ -196,12 +197,28 @@ def deck_report(data):
     axes=[max(-1.,min(1.,v/32767))*(-1 if i%2 else 1) for i,v in enumerate(sticks)]
     return {"axes":axes,"buttons":[bool(mask&b) for b in DECK_MASKS]}
 
+def ally_report(data,held=(False,False)):
+    # hid-asus Ally X raw_event: report 0x0b, 6 LE16 axes and 3 button bytes.
+    # Accept the documented 16-byte payload+ID or an extra padding byte only.
+    if len(data) not in (16,17) or data[0]!=0x0b:return None
+    x,y,rx,ry,lt,rt=struct.unpack_from('<6H',data,1)
+    if lt>1023 or rt>1023:return None
+    axes=[max(-1.,min(1.,(v-32768)/32767)) for v in (x,y,rx,ry)]
+    first,second,hat=data[13:16]
+    buttons=[bool(first&(1<<i)) for i in range(6)]
+    buttons.extend((trigger_value(lt,0,1023,held[0]),trigger_value(rt,0,1023,held[1])))
+    buttons.extend((bool(first&64),bool(first&128),bool(second&1),bool(second&2)))
+    buttons.extend((hat in (1,2,8),hat in (4,5,6),hat in (6,7,8),hat in (2,3,4),bool(second&4)))
+    return {"axes":axes,"buttons":buttons}
+
 class DeckHid:
-    def __init__(self,fd,path):
+    def __init__(self,fd,path,kind='deck'):
         self.fd,self.path=fd,path
+        self.kind=kind
         self.latest=None
         self.serial=0
         self.event_count=0
+        self.last_report=time.monotonic()
     def read(self):
         result=[]
         reset=False
@@ -209,9 +226,10 @@ class DeckHid:
             try:data=os.read(self.fd,256)
             except BlockingIOError:break
             if not data:raise OSError(errno.ENODEV,'removed')
-            f=deck_report(data)
+            f=ally_report(data,self.latest['buttons'][6:8] if self.latest else (False,False)) if self.kind=='ally' else deck_report(data)
             if f is None:continue
             self.event_count+=1
+            self.last_report=time.monotonic()
             if self.latest is not None and (f['axes'],f['buttons'])==(self.latest['axes'],self.latest['buttons']):continue
             self.serial+=1
             f.update(time=time.monotonic()*1000,seq=self.serial)
@@ -220,6 +238,7 @@ class DeckHid:
             if len(result)>MAX_FRAMES:
                 reset=True;result=[]
         else:reset=True
+        if self.latest is not None and time.monotonic()-self.last_report>1.0:raise OSError(errno.ENODEV,'silent HID')
         return result,reset
     def close(self):
         if self.fd>=0:os.close(self.fd);self.fd=-1
@@ -231,11 +250,21 @@ def open_deck_hid(path):
         ident=next((line.strip().split('=')[1] for line in f if line.startswith('HID_ID=')),None)
     if not ident:return None
     _,vid,pid=(int(x,16) for x in ident.split(':'))
-    if vid!=0x28de or pid not in DECK_PIDS:return None
-    with open(directory+'report_descriptor','rb') as f:desc=f.read(4096)
-    if not desc.startswith(b'\x06\xff\xff\x09\x01\xa1\x01'):return None
+    if vid==0x28de and pid in DECK_PIDS:
+        with open(directory+'report_descriptor','rb') as f:desc=f.read(4096)
+        if not desc.startswith(b'\x06\xff\xff\x09\x01\xa1\x01'):return None
+        kind='deck'
+    elif (vid,pid)==(0x0b05,0x1b4c):
+        # Only the actual USB gamepad interface, never the vendor/config keyboard.
+        usb_interface=os.path.dirname(os.path.realpath(directory))
+        with open(os.path.join(usb_interface,'bInterfaceNumber')) as f:
+            if int(f.read().strip(),16)!=5:return None
+        with open(directory+'report_descriptor','rb') as f:desc=f.read(4096)
+        if b'\x85\x0b' not in desc:return None
+        kind='ally'
+    else:return None
     fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|os.O_CLOEXEC)
-    return DeckHid(fd,path)
+    return DeckHid(fd,path,kind)
 
 class LinuxPad:
     """One lease, one selected complete source. Read batches, not last-state polling."""
@@ -339,7 +368,7 @@ class LinuxPad:
         pad=self.pads[self.selected]
         if reset or len(frames)>MAX_FRAMES:frames=[pad.latest];reset=True
         if not frames:frames=[pad.latest]
-        kind="hid" if isinstance(pad,DeckHid) else "snapshot" if pad.snapshot_mode else "evdev"
+        kind="hid-ally" if isinstance(pad,DeckHid) and pad.kind=='ally' else "hid" if isinstance(pad,DeckHid) else "snapshot" if pad.snapshot_mode else "evdev"
         return {"status":"ready","reset":reset,"frames":[dict(f,id=kind+":"+self.selected) for f in frames],"counts":self.counts()}
 
     def counts(self):

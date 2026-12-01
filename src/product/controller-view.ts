@@ -38,7 +38,7 @@ function menu(kind:string,cells:(Entry|undefined)[]):Menu{return {kind,cells,key
 function indexed(kind:string,words:string[],offset:number,entry:(w:string,i:number)=>Entry):Menu{
   return menu(kind,Array.from({length:9},(_,j)=>{const i=candidateIndex(offset,j,words.length);return i===undefined?undefined:entry(words[i],i);}));
 }
-export function mountController(doc:Document,signal:AbortSignal,choose:Parameters<typeof keypad>[1],active:()=>boolean,touch:()=>void,dismiss?:()=>boolean,locale?:Locale,steamInput?:SteamInputSource,linuxRpc?:LinuxPadRpc,onUnavailable?:()=>void){
+export function mountController(doc:Document,signal:AbortSignal,choose:Parameters<typeof keypad>[1],active:()=>boolean,touch:()=>void,dismiss?:()=>boolean,locale?:Locale,steamInput?:SteamInputSource,linuxRpc?:LinuxPadRpc,onUnavailable?:(detail:string)=>void){
   const tr=translator(locale),englishProfile=locale==="en";
   const win=doc.defaultView!;
   const source=controllerSource(win,signal,steamInput);
@@ -136,7 +136,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     if(raw.ready&&!raw.frames.length)return;
     inputReady=sample.frames.length>0;
     if(!sample.frames.length){
-      if(linuxRpc){missingSince??=win.performance.now();if(win.performance.now()-missingSince>=8000){onUnavailable?.();return;}}
+      if(linuxRpc){missingSince??=win.performance.now();if(win.performance.now()-missingSince>=8000){onUnavailable?.(raw.counts.length===4?`E${raw.counts[0]} H${raw.counts[1]} R${raw.counts[2]} P${raw.counts[3]}`:raw.status);return;}}
       resetPhysical();
       setStatus(raw.status==="waiting"&&raw.counts.length===4?tr("请拨动摇杆，再松开回中")+` · E${raw.counts[0]} H${raw.counts[1]} R${raw.counts[2]} P${raw.counts[3]}`:sample.status==="waiting"?"等待 Steam 手柄状态，请松开按键":sample.status==="invalid"?"Steam 手柄状态异常，请松开按键":sample.status==="multiple"?"检测到多个手柄，请使用触屏九键":sample.status==="unmapped"?"检测到手柄，但浏览器未提供标准映射":sample.status==="registrationFailed"?"Steam 手柄订阅失败，正在重试":raw.status==="waiting"?"请拨动摇杆，再松开回中":raw.status==="permission"?"Linux 手柄读取权限不足":"Steam 原生接口不可用，浏览器未检测到手柄");
       render();return;
@@ -208,7 +208,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
       unlock();if(centerExact){centerExact=false;}else if(spelling){spelling=false;spellBank=0;}else if(seq){seq="";englishBank=0;symbolPage=0;suppressLeft=l;}else if(context.preedit||waiting)choose(["","clear",true]);else if(numeric){numeric=false;symbolPage=0;}else dismiss?.();
     }
     else if(action==="touch"&&!composing())touch();
-    setStatus(hint||(modeStart!==undefined&&eventTime-modeStart>=modeHoldMs?"松开进入/退出数字":busy?"正在更新 · "+pending+" 待处理":machine.armed?(sourceName==="steam"?"Steam 手柄已就绪":sourceName==="linux"?(pad.id.startsWith("hid:")?"HID 手柄已就绪":pad.id.startsWith("snapshot:")?"Linux 状态手柄已就绪":"Linux 手柄已就绪"):"手柄已就绪"):"请松开按键并让摇杆回中"));
+    setStatus(hint||(modeStart!==undefined&&eventTime-modeStart>=modeHoldMs?"松开进入/退出数字":busy?"正在更新 · "+pending+" 待处理":machine.armed?(sourceName==="steam"?"Steam 手柄已就绪":sourceName==="linux"?(pad.id.startsWith("hid")?"HID 手柄已就绪":pad.id.startsWith("snapshot:")?"Linux 状态手柄已就绪":"Linux 手柄已就绪"):"手柄已就绪"):"请松开按键并让摇杆回中"));
     render();
   }
   signal.addEventListener("abort",()=>{win.cancelAnimationFrame(raf);resetPhysical();},{once:true});

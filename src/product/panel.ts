@@ -394,7 +394,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         if(!next)return false;
         if(controllerTarget&&!target.sameRecipient(controllerTarget,next))controllerView?.resetLocal();
         controllerTarget=next;return true;
-      }, () => product.useTouch?.(), dismiss,product.settings.locale,host.SteamClient?.Input,product.linuxPad,()=>fallback("gamepad")) : undefined;
+      }, () => product.useTouch?.(), dismiss,product.settings.locale,host.SteamClient?.Input,product.linuxPad,detail=>{fallback("gamepad");reportStatus(tr("已切回原生手柄键盘")+" · "+detail);}) : undefined;
       captureMode=()=>{shared.mode=keyUI.modeState();};
       shared.notify=()=>{if(!stopped) { const ctx=shared.clearComposition?emptyContext:shared.context; const feedback=shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice; keyUI.update(ctx,shared.pending>0,tr(feedback),Boolean(shared.pendingText)); controllerView?.update(ctx,shared.pending,tr(feedback),Boolean(shared.pendingText)); }};
       shared.fail=reason=>fallback(reason);

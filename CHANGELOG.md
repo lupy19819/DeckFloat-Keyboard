@@ -1,6 +1,6 @@
 ## v0.1.36-m1-rc.35
 
-- 增加 Steam Deck / InputPlumber 模拟 Deck 的只读 HIDraw 输入。
+- 增加 Steam Deck / InputPlumber 模拟 Deck 及 ASUS Ally X 物理游戏手柄的只读 HIDraw 输入。
 - 为已识别的 ASUS/Xbox 兼容手柄增加静默 evdev 的内核状态读取回退；显示设备、报告与权限计数，不记录操作内容。
 - 保留原有九键与原生回退，未进行实机兼容认证。
 
