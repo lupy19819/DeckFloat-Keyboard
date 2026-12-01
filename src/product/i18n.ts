@@ -1,5 +1,8 @@
 export type Locale="zh-CN"|"en";
 const messages:Record<string,string>={
+  "检测到手柄，但浏览器未提供标准映射":"Controller detected, but browser mapping is not standard",
+  "Steam 手柄订阅失败，正在重试":"Steam controller subscription failed; retrying",
+  "Steam 原生接口不可用，浏览器未检测到手柄":"Steam controller API unavailable; no browser controller detected",
   "等待 Steam 手柄状态，请松开按键":"Waiting for Steam controller state; release buttons",
   "Steam 手柄状态异常，请松开按键":"Invalid Steam controller state; release buttons",
   "Steam 手柄已就绪":"Steam controller ready",
