@@ -102,6 +102,7 @@
         close: async token => { window.closedTokens.push(token); return {status: "closed", stopped: true}; },
         action: async (token, command) => {
           window.imeCommands.push([token, command]);
+          if(window.deferDigit&&/^[1-9]$/.test(command))await new Promise(resolve=>{window.resumeDigit=resolve;});
           const context = {ok: true, preedit: "", commit: "", candidates: [], page: 0, lastPage: true};
           if (window.deferIme && command.startsWith("select")) await new Promise(resolve => { window.resumeIme = resolve; });
           if (window.deferBack && command === "back") await new Promise(resolve => { window.resumeBack = resolve; });

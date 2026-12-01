@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {direction,transition,candidateIndex,bankStep} from "../src/product/controller-core.ts";
+import {direction,transition,candidateIndex,bankStep,literalGroups} from "../src/product/controller-core.ts";
 import type {State} from "../src/product/controller-core.ts";
 const frame=(left=4,right=4,...held:number[])=>({left,right,buttons:Array.from({length:17},(_,i)=>held.includes(i))});
 const initial=():State=>({armed:false,buttons:[],action:null});
@@ -15,3 +15,6 @@ test("legacy settings unchanged; controller opt-in persisted and invalid mode ig
 
 test("all sixteen Rime candidates reachable exactly once; center-first bank",()=>{const all=[];for(let bank=0;bank<2;bank++)for(let pos=0;pos<9;pos++){const i=candidateIndex(bank,pos,16);if(i!==undefined)all.push(i);}assert.deepEqual(all.sort((a,b)=>a-b),Array.from({length:16},(_,i)=>i));assert.equal(candidateIndex(0,4,16),0);assert.equal(candidateIndex(1,4,16),9);assert.equal(candidateIndex(1,7,16),undefined);});
 test("local banks before engine paging, reverse returns tail",()=>{assert.deepEqual(bankStep(0,16,0,false,1),{bank:1});assert.deepEqual(bankStep(1,16,0,false,1),{bank:0,command:"next"});assert.deepEqual(bankStep(1,16,0,false,-1),{bank:0});assert.deepEqual(bankStep(0,1,1,true,-1),{bank:0,command:"prev",tail:true});assert.deepEqual(bankStep(1,16,0,true,1),{bank:1});});
+
+test("busy code burst accepts only independent LT edges; no delayed candidate",()=>{let s=transition(initial(),frame(),true);s=transition(s,frame(5,4,6),true,true,true);assert.equal(s.action,"digit");s=transition(s,frame(5,4,6),true,true,true);assert.equal(s.action,null);s=transition(s,frame(),true,true,true);s=transition(s,frame(4,4,7),true,true,true);assert.equal(s.action,null);s=transition(s,frame(4,4,7),true);assert.equal(s.action,null);});
+test("direct groups cover letters, digits and symbols exactly",()=>{assert.equal(literalGroups("英文",false,"").join(""),"abcdefghijklmnopqrstuvwxyz");assert.equal(literalGroups("英文",true,"").join(""),"ABCDEFGHIJKLMNOPQRSTUVWXYZ");assert.equal(literalGroups("数字",false,"").join(""),"1023456789");const chars="/\\@#-()&";assert.equal(literalGroups("符号",false,chars).join(""),chars);});

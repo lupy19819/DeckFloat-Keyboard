@@ -97,6 +97,35 @@ try {
     await page.waitForFunction(()=>window.imeCommands.some(([,cmd])=>cmd==="select 15"));
     await page.waitForFunction(()=>window.calls.some(([v])=>v==="睨"));
     assert.equal(await page.locator("#target").inputValue(),"你睨");
+    // Burst: delay first code RPC, press two more LT strokes, reject a stale RT.
+    await page.evaluate(()=>{window.denseFixture=false;window.deferDigit=true;window.imeCommands=[];});
+    await press(6,[1,0,0,0]);
+    await page.waitForFunction(()=>typeof window.resumeDigit==="function");
+    await press(6,[-1,0,0,0]);await press(6,[-1,0,0,0]);await press(7);
+    await page.evaluate(()=>{window.deferDigit=false;window.resumeDigit();});
+    await page.waitForFunction(()=>window.imeCommands.length===3);
+    assert.deepEqual(await page.evaluate(()=>window.imeCommands.map(([,cmd])=>cmd)),["6","4","4"]);
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await press(14);
+    await view.getByText("ni",{exact:true}).waitFor();
+    await press(7);
+    await page.waitForFunction(()=>window.imeCommands.some(([,cmd])=>cmd.startsWith("spell ")));
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await press(15); // English exact
+    await press(6,[0,-1,0,0]);await press(7);
+    await page.waitForFunction(()=>window.calls.some(([v])=>v==="a"));
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await press(15); // digits
+    await press(6,[-1,-1,0,0]);await press(7,[0,0,-1,-1]);
+    await page.waitForFunction(()=>window.calls.some(([v])=>v==="0"));
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await press(15); // symbols, English page (.,?!  :;'"  /\\@#)
+    await press(6,[1,-1,0,0]);await press(7);
+    await page.waitForFunction(()=>window.calls.some(([v])=>v==="/"));
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await press(7,[0,0,-1,-1]);
+    await page.waitForFunction(()=>window.calls.some(([v])=>v==="\\\\"));
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await press(2);
     await page.locator(".df-keys").waitFor();
     assert.equal(await view.count(),0);

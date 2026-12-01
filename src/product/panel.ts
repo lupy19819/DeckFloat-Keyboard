@@ -296,6 +296,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         if (result.stopped) trace("rimeStop", 3);
         return result;
       }
+      const experimental = product.settings.interaction === "controller";
       const chooseKey: Parameters<typeof keypad>[1] = ([, value, action], held) => {
         const snapshot = target.read();
         const plansSubmit = !action || value === "space" || value === "enter" || value === "paste" || value.startsWith("select ");
@@ -312,17 +313,18 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         const ticket = shared.generation;
         let rejectedCommit = false;
         shared.pending++;
-        if (shared.pending === 1) shared.notify?.();
+        if (shared.pending === 1 || experimental) shared.notify?.();
         shared.queue = shared.queue.then(async () => {
+          const recipientCurrent=()=>!stopped&&recipientTicket===recipientEpoch&&target.matches(snapshot);
           const current = () => {
             if (!shared.live || ticket !== shared.generation) return false;
+            if(experimental&&!recipientCurrent()){if(!stopped)resetComposition(2);return false;}
             if (!stopped && target.sensitive()) { shared.pendingText=""; resetComposition(1); return false; }
             return true;
           };
           const rejectedSession = () => { if (plansSubmit) trace("productSubmit", 2); };
           if (stopped || !current()) { rejectedSession(); return; }
           if (held && !held()) return;
-          const recipientCurrent=()=>!stopped&&recipientTicket===recipientEpoch&&target.matches(snapshot);
           if(shared.pendingText) {
             if(!recipientCurrent()) return;
             if(value==="clear"||value==="back") { shared.pendingText=""; shared.notice=""; return; }
@@ -374,10 +376,9 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       const keyUI = keypad(doc, chooseKey, () => product.useNative(), signal, () => { if (custom) auditCustom(); },shared.mode,
         {dismiss:typeof owner.VirtualKeyboardManager?.SetVirtualKeyboardHidden==="function"?dismiss:undefined,editing:product.editing,setEditing:product.setEditing});
 
-      const experimental = product.settings.interaction === "controller";
       const controllerView = experimental ? mountController(doc, signal, chooseKey, () => custom && !stopped && !target.sensitive() && !!target.read(), () => product.useTouch?.(), dismiss) : undefined;
       captureMode=()=>{shared.mode=keyUI.modeState();};
-      shared.notify=()=>{if(!stopped) { const ctx=shared.clearComposition?emptyContext:shared.context; const feedback=shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice; keyUI.update(ctx,shared.pending>0,feedback,Boolean(shared.pendingText)); controllerView?.update(ctx,shared.pending>0,feedback,Boolean(shared.pendingText)); }};
+      shared.notify=()=>{if(!stopped) { const ctx=shared.clearComposition?emptyContext:shared.context; const feedback=shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice; keyUI.update(ctx,shared.pending>0,feedback,Boolean(shared.pendingText)); controllerView?.update(ctx,shared.pending,feedback,Boolean(shared.pendingText)); }};
       shared.fail=reason=>fallback(reason);
       doc.addEventListener("pointerdown", event => {
         if (custom && !event.composedPath().includes(shell)) invalidate();
