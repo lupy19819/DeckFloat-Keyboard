@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {direction,transition} from "../src/product/controller-core.ts";
+import {direction,transition,candidateIndex,bankStep} from "../src/product/controller-core.ts";
 import type {State} from "../src/product/controller-core.ts";
 const frame=(left=4,right=4,...held:number[])=>({left,right,buttons:Array.from({length:17},(_,i)=>held.includes(i))});
 const initial=():State=>({armed:false,buttons:[],action:null});
@@ -12,3 +12,6 @@ test("busy candidate selection not replayed",()=>{let s=transition(initial(),fra
 test("simultaneous presses and disabled state do not commit",()=>{let s=transition(initial(),frame(),true);s=transition(s,frame(4,4,6,7),true);assert.equal(s.action,null);s=transition(s,frame(4,4,0),false);assert.equal(s.armed,false);s=transition(s,frame(4,4,0),true);assert.equal(s.action,null);});
 
 test("legacy settings unchanged; controller opt-in persisted and invalid mode ignored",async()=>{const {defaults,loadSettings,saveSettings}=await import("../src/product/settings.ts");let raw="";const storage={getItem:()=>raw,setItem:(_k:string,v:string)=>{raw=v}};const legacy={...defaults,enabled:true,layout:"t9" as const};saveSettings(storage,legacy);assert.deepEqual(loadSettings(storage),legacy);saveSettings(storage,{...legacy,interaction:"controller"});assert.equal(loadSettings(storage).interaction,"controller");saveSettings(storage,{...legacy,layout:"native",interaction:"controller"});assert.equal(loadSettings(storage).interaction,undefined);});
+
+test("all sixteen Rime candidates reachable exactly once; center-first bank",()=>{const all=[];for(let bank=0;bank<2;bank++)for(let pos=0;pos<9;pos++){const i=candidateIndex(bank,pos,16);if(i!==undefined)all.push(i);}assert.deepEqual(all.sort((a,b)=>a-b),Array.from({length:16},(_,i)=>i));assert.equal(candidateIndex(0,4,16),0);assert.equal(candidateIndex(1,4,16),9);assert.equal(candidateIndex(1,7,16),undefined);});
+test("local banks before engine paging, reverse returns tail",()=>{assert.deepEqual(bankStep(0,16,0,false,1),{bank:1});assert.deepEqual(bankStep(1,16,0,false,1),{bank:0,command:"next"});assert.deepEqual(bankStep(1,16,0,false,-1),{bank:0});assert.deepEqual(bankStep(0,1,1,true,-1),{bank:0,command:"prev",tail:true});assert.deepEqual(bankStep(1,16,0,true,1),{bank:1});});

@@ -27,3 +27,17 @@ export function transition(old:State,frame:Frame,enabled:boolean,busy=false):Sta
   const index=pressed.findIndex(Boolean);
   return {armed:true,buttons:frame.buttons.slice(),action:count===1?map[index]??null:null};
 }
+
+// Rime can return 16 candidates in one page. Each visual bank maps nine positions,
+// center first, and never sends an index outside the current engine page.
+const candidateOrder=[1,2,3,4,0,5,6,7,8];
+export function candidateIndex(bank:number,position:number,count:number):number|undefined {
+  if(!Number.isInteger(bank)||bank<0||!Number.isInteger(position)||position<0||position>8)return;
+  const index=bank*9+candidateOrder[position];return index<count?index:undefined;
+}
+export function bankStep(bank:number,count:number,page:number,lastPage:boolean,step:-1|1):{bank:number;command?:"prev"|"next";tail?:boolean}{
+  const last=Math.max(0,Math.ceil(count/9)-1);
+  if(step===1){if(bank<last)return {bank:bank+1};if(!lastPage)return {bank:0,command:"next"};}
+  else {if(bank>0)return {bank:bank-1};if(page>0)return {bank:0,command:"prev",tail:true};}
+  return {bank};
+}

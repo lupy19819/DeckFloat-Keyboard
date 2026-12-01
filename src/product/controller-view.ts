@@ -1,8 +1,7 @@
-import { direction, transition } from "./controller-core.ts";
+import { direction, transition, candidateIndex, bankStep } from "./controller-core.ts";
 import type { State } from "./controller-core.ts";
 import type { Context, keypad } from "./t9.ts";
 import { emptyContext } from "./t9.ts";
-const candidates=[1,2,3,4,0,5,6,7,8];
 const labels=["1 分词","2 ABC","3 DEF","4 GHI","5 JKL","6 MNO","7 PQRS","8 TUV","9 WXYZ"];
 export function mountController(doc:Document,signal:AbortSignal,choose:Parameters<typeof keypad>[1],active:()=>boolean,touch:()=>void,dismiss?:()=>boolean){
   const win=doc.defaultView!;
@@ -27,13 +26,14 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
   element.append(preedit,grids,help,status,fallback);
   let context=emptyContext,busy=false,waiting=false,editing=false,feedback="",l=4,r=4;
   let machine:State={armed:false,buttons:[],action:null};
-  let selected:number|undefined,raf=0,signature="";
+  let selected:number|undefined,raf=0,signature="",bank=0,tailPage:number|undefined;
+  const index=()=>candidateIndex(bank,r,context.candidates.length);
   function render(){
-    const next=JSON.stringify([context.preedit,context.candidates,l,r,feedback,waiting,busy,editing]);
+    const next=JSON.stringify([context.preedit,context.candidates,context.page,bank,l,r,feedback,waiting,busy,editing]);
     if(signature===next)return;signature=next;
-    preedit.textContent=feedback||context.preedit||"手柄输入 · 中文";
+    preedit.textContent=(feedback||context.preedit||"手柄输入 · 中文")+(context.candidates.length&&!waiting?" · "+(context.page+1)+"页 "+(bank+1)+"/"+Math.ceil(context.candidates.length/9):"");
     for(let j=0;j<9;j++){
-      left[j].textContent=labels[j];right[j].textContent=waiting?(j===4?"重试":""):(context.candidates[candidates[j]]??"");
+      left[j].textContent=labels[j];right[j].textContent=waiting?(j===4?"重试":""):(context.candidates[candidateIndex(bank,j,context.candidates.length)??-1]??"");
       left[j].style.borderColor=j===l?"#91c8e4":"transparent";right[j].style.borderColor=j===r?"#91c8e4":"transparent";
     }
     fallback.disabled=busy||!!context.preedit||waiting;
@@ -57,18 +57,30 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     const action=machine.action;
     if(action==="digit"&&!waiting)choose(["",String(l+1),true]);
     else if(action==="candidate"&&waiting&&r===4)choose(["","retry",true]);
-    else if(action==="candidate"&&!waiting&&context.candidates[candidates[r]])choose(["","select "+candidates[r],true]);
+    else if(action==="candidate"&&!waiting&&index()!==undefined)choose(["","select "+index(),true]);
     else if(action==="back")choose(["","back",true]);
     else if(action==="space")choose(["","space",true]);
     else if(action==="enter")choose(["","enter",true]);
     else if(action==="paste"&&!context.preedit&&!waiting)choose(["","paste",true]);
-    else if(action==="prev"&&context.page>0&&!waiting)choose(["","prev",true]);
-    else if(action==="next"&&!context.lastPage&&!waiting)choose(["","next",true]);
+    else if((action==="prev"||action==="next")&&!waiting){
+      const next=bankStep(bank,context.candidates.length,context.page,context.lastPage,action==="prev"?-1:1);
+      if(next.command){tailPage=next.tail?context.page-1:undefined;choose(["",next.command,true]);}
+      else bank=next.bank;
+    }
     else if(action==="cancel"){if(context.preedit||waiting)choose(["","clear",true]);else dismiss?.();}
     else if(action==="touch"&&!context.preedit&&!waiting)touch();
     render();
   }
   signal.addEventListener("abort",()=>{win.cancelAnimationFrame(raf);reset();},{once:true});
   render();raf=win.requestAnimationFrame(tick);
-  return {element,update(c:Context,p:boolean,n:string,w:boolean){context=c;busy=p;feedback=n;waiting=w;render();},setEditing(v:boolean){editing=v;reset();render();}};
+  return {element,update(c:Context,p:boolean,n:string,w:boolean){
+    if(c!==context){
+      const changed=c.preedit!==context.preedit||c.page!==context.page||JSON.stringify(c.candidates)!==JSON.stringify(context.candidates);
+      if(changed)bank=tailPage===c.page?Math.max(0,Math.ceil(c.candidates.length/9)-1):0;
+      if(!p||changed)tailPage=undefined;
+      context=c;
+    }
+    if(!p)tailPage=undefined;
+    busy=p;feedback=n;waiting=w;render();
+  },setEditing(v:boolean){editing=v;reset();render();}};
 }

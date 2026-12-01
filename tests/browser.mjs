@@ -87,6 +87,16 @@ try {
     await press(7);
     await page.waitForFunction(()=>window.calls.some(([v])=>v==="你"));
     assert.equal(await page.locator("#target").inputValue(),"你");
+    await page.evaluate(()=>{window.denseFixture=true;});
+    await press(6,[1,0,0,0]);
+    await view.getByText("腻",{exact:true}).waitFor();
+    await press(13);
+    await view.getByText("睨",{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.imeCommands.filter(([,cmd])=>cmd==="next").length),0);
+    await press(7,[0,0,-1,1]);
+    await page.waitForFunction(()=>window.imeCommands.some(([,cmd])=>cmd==="select 15"));
+    await page.waitForFunction(()=>window.calls.some(([v])=>v==="睨"));
+    assert.equal(await page.locator("#target").inputValue(),"你睨");
     await press(2);
     await page.locator(".df-keys").waitFor();
     assert.equal(await view.count(),0);

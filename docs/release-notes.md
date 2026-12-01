@@ -1,10 +1,8 @@
 ## 中文
 
-- 一个插件内切换 Steam 原生键盘、DeckFloat 触屏九宫格、手柄原生输入（实验）。旧配置默认保持原模式。
-- 手柄模式共享现有中文 Rime 语言包与输入目标提交，不需另装插件或语言包。双摇杆、LT/RT、候选翻页及粘贴。
-- 实验模式依赖标准 Gamepad API；SteamOS 实机摇杆识别、事件接管尚未验证。英文 T9、独立符号页暂未实现，X 可返回触屏九键（无待确认文字时）。
+- 修复手柄模式每页仅能选择前 9 个候选的问题。十字键上下先切换本页候选组，再切换 Rime 页；返回上一 Rime 页时从最后一组开始。保留 RC26 按键映射、共享语言资源与三模式切换。
+- SteamOS 实机手柄接管尚未验收。
 
 ## English
 
-- One plugin, three selectable keyboard modes; retain existing settings and Chinese Rime resources.
-- Experimental dual-stick Chinese input, trigger confirmation, paging and paste. SteamOS device capture remains unverified. Use touch mode for full symbol/English entry.
+- All 16 candidates per Rime page are now reachable via local nine-position banks and D-pad paging. Keep RC26 mappings and shared resources. Device capture remains unverified.
