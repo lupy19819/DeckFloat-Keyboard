@@ -15,7 +15,10 @@ function literal(value:string):Entry|undefined{return value?{label:value,kind:"l
 const cnIdle=["@","？","！","，","。","/","#","：","\\"];
 const enIdle=["@","k","?","j",".","l",",","/","!"];
 const numberIdle=["+","%","-","/","0",".","(",":",")"];
+const idleCache=new Map<string,string[][]>();
 function idlePages(language:Language,numeric:boolean){
+  const key=numeric?"numeric":language;
+  const cached=idleCache.get(key);if(cached)return cached;
   const first=numeric?numberIdle:language==="英文"?enIdle:cnIdle;
   const reserve=new Set(first);const rest=Array.from(new Set(Array.from(symbolPages.join("")))).filter(x=>!reserve.has(x));
   const size=numeric?8:9;const pages=[first];
@@ -23,7 +26,7 @@ function idlePages(language:Language,numeric:boolean){
     const page=rest.slice(i,i+size);while(page.length<size)page.push("");
     if(numeric)page.splice(4,0,"0");pages.push(page);
   }
-  return pages;
+  idleCache.set(key,pages);return pages;
 }
 function menu(kind:string,cells:(Entry|undefined)[]):Menu{return {kind,cells,key:JSON.stringify([kind,cells])};}
 function indexed(kind:string,words:string[],offset:number,entry:(w:string,i:number)=>Entry):Menu{
@@ -135,7 +138,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     }
     if(action==="mode")modeStart=win.performance.now();
     else if(action==="digit"&&!waiting){
-      unlock();centerExact=false;symbolPage=0;
+      unlock();centerExact=false;if(!numeric)symbolPage=0;
       if(numeric)queueLiteral(String(l+1));
       else if(language==="英文"){if(l!==0&&seq.length<48){seq+=String(l+1);englishBank=0;suppressLeft=l;}else if(l===0)hint="1 不参与英文编码";}
       else if(pending>=24)hint="输入队列已满";

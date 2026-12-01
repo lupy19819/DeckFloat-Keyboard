@@ -117,10 +117,18 @@ try {
     await press(15); // English short
     await press(7,[0,0,-1,0]);await page.waitForFunction(()=>window.calls.some(([v])=>v==="j"));
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(7,[-1,1,1,0]);await page.waitForFunction(()=>window.calls.some(([v])=>v==="r"));
+    async function axes(value){await page.evaluate(async axes=>{window.pad.axes=axes;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},value);}
+    await axes([0,0,0,0]);
+    await axes([-1,1,0,0]);
+    await axes([-1,1,1,0]);
+    await axes([0,0,1,0]); // left release must not replace captured R
+    await press(7,[0,0,1,0]);await page.waitForFunction(()=>window.calls.some(([v])=>v==="r"));
+    await axes([0,0,0,0]);
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await press(6,[-1,0,0,0]);await press(6,[1,-1,0,0]);
     await view.getByText("he",{exact:true}).waitFor();
+    await press(10);await view.locator('[data-controller-side="right"]').getByText("j",{exact:true}).waitFor();
+    await press(10);await view.getByText("he",{exact:true}).waitFor();
     await press(0);await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await page.waitForFunction(()=>window.calls.some(([v])=>v==="he"));
     // A 420 ms D-pad right hold enters numeric overlay; 0 is right center.
