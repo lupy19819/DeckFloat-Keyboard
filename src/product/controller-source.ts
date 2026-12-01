@@ -47,7 +47,14 @@ export function controllerSource(win:Window,signal:AbortSignal,input?:SteamInput
   return {
     reset(){pending=[];latest=undefined;invalid=false;source=undefined;},
     poll():{frames:PadFrame[];status:"steam"|"browser"|"waiting"|"multiple"|"invalid"|"missing"}{
-      if(invalid){invalid=false;pending=[];latest=undefined;source=undefined;return {frames:[],status:"invalid"};}
+      if(invalid){
+        invalid=false;pending=[];latest=undefined;source=undefined;
+        // A broken native stream must not starve a working browser controller.
+        // The source ID changes, so the view disarms and requires neutral before input.
+        const pads=browserFrames(win);
+        if(pads.length===1){source="browser";return {frames:pads,status:"browser"};}
+        return {frames:[],status:pads.length>1?"multiple":"invalid"};
+      }
       if(source!=="browser"&&latest){source="steam";const frames=pending;pending=[];return {frames:frames.length?frames:[latest],status:"steam"};}
       if(registered&&source!=="browser"&&win.performance.now()-started<1200)return {frames:[],status:"waiting"};
       const pads=browserFrames(win);
