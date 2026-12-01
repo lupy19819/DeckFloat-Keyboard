@@ -97,7 +97,7 @@ button("已关闭确认窗口，返回更新")();
 assert.ok(button("下载并安装")); button("暂不更新")();assert.equal(button("下载并安装"),undefined);
 updateStatus="auth"; await button("检查更新")();assert.match(JSON.stringify(render()),/Fine-grained token/);
 updateStatus="pending";await button("检查更新")();assert.match(JSON.stringify(render()),/安装包尚未准备完成/);assert.equal(button("下载并安装"),undefined);
-const englishButton=button("English");assert.equal(typeof englishButton,"function");englishButton();assert.ok(button("Check for updates"));assert.match(JSON.stringify(render()),/Language & input/);assert.ok(!button("从文件安装中文语言包"));const zh=button("Chinese (Simplified)");assert.equal(typeof zh,"function");zh();assert.ok(button("检查更新"));
+const englishButton=button("English");assert.equal(typeof englishButton,"function");englishButton();assert.ok(button("Check for updates"));assert.match(JSON.stringify(render()),/Language & input/);assert.ok(!/[\u4e00-\u9fff]/.test(JSON.stringify(render())));assert.ok(!button("从文件安装中文语言包"));const zh=button("Chinese (Simplified)");assert.equal(typeof zh,"function");zh();assert.ok(button("检查更新"));
 const replacement = factory();
 plugin.onDismount();
 assert.equal(typeof globalThis.window[Symbol.for("deckfloat.m0.active")], "function");

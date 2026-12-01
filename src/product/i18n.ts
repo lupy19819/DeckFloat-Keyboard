@@ -1,5 +1,7 @@
 export type Locale="zh-CN"|"en";
 const messages:Record<string,string>={
+  "移动面板":"Move panel",
+  "缩放面板":"Resize panel",
   "A · 移动与缩放": "A · Move and resize",
   "B · 触摸与焦点计数": "B · Touch and focus counts",
   "C · 固定 Unicode 提交": "C · Unicode sample",
@@ -312,6 +314,7 @@ export function translate(locale:Locale|undefined,value:string):string{
  if(/^第 \d+ 页$/.test(value))return value.replace(/^第 (\d+) 页$/,"Page $1");
  if(/^正在更新 · \d+ 待处理$/.test(value))return value.replace(/^正在更新 · (\d+) 待处理$/,"Updating · $1 pending");
  if(value.startsWith("待确认："))return "Pending: "+value.slice(4);
+ if(/^区域内 \d+ · 区域外 \d+ · 命中差异 \d+ · 焦点进入\/离开 \d+\/\d+ · 窗口失焦 \d+$/.test(value))return value.replace("区域内","Inside").replace("区域外","Outside").replace("命中差异","Hit mismatch").replace("焦点进入/离开","Focus in/out").replace("窗口失焦","Window blur");
  if(value.startsWith("会话 "))return "Session "+value.slice(3);
  if(value.includes(" · /")){const [head,...tail]=value.split(" · ");return (messages[head]??head)+" · "+tail.join(" · ");}
  return value;

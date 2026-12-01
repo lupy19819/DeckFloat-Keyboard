@@ -1,3 +1,5 @@
+import { translate } from "../product/i18n.ts";
+import type { Locale } from "../product/i18n.ts";
 import { clamp, fit, initialGeometry } from "./geometry.ts";
 import type { Geometry } from "./geometry.ts";
 
@@ -12,7 +14,7 @@ export function isolateControl(element: HTMLButtonElement, signal: AbortSignal) 
   }
 }
 
-export function floatKeyboard(root: HTMLElement, fail: (reason: number) => void, sample: () => void) {
+export function floatKeyboard(root: HTMLElement, fail: (reason: number) => void, sample: () => void,locale?:Locale) {
   const doc = root.ownerDocument;
   const win = doc.defaultView!;
   let geometry = { ...initialGeometry };
@@ -54,7 +56,7 @@ export function floatKeyboard(root: HTMLElement, fail: (reason: number) => void,
     const element = doc.createElement("button");
     element.tabIndex = -1;
     element.type = "button";
-    element.textContent = label;
+    element.textContent = translate(locale,label);
     element.style.cssText = `${controlStyle};${placement}`;
     return element;
   }

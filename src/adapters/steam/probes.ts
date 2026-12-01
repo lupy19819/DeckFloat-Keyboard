@@ -444,7 +444,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
           rejected = true;
           log.record(number, "rollback", reason);
           update({ geometry: "几何或中心命中不匹配，已恢复" });
-        }, () => log.record(number, "floatedRect", 0, rectNumbers(root)));
+        }, () => log.record(number, "floatedRect", 0, rectNumbers(root)),product?.settings.locale);
         cleanup.push(stopFloat);
         if (!rejected) update({ geometry: `${original} → ${rectLabel()}` });
       }
