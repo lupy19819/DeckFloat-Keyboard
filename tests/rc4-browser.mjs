@@ -428,7 +428,14 @@ try {
  assert.equal(await page.locator('.df-edges').isVisible(),true);
  assert.equal(await page.locator('.df-footer').isVisible(),false);
  assert.equal(await page.locator('.df-composing').textContent(),'64');
+ const beforeDrag=await page.evaluate(()=>window.getProductSettings().t9);
+ const moveBox=await page.locator('.df-edges [data-df-edge="move"]').boundingBox();
+ await page.mouse.move(moveBox.x+moveBox.width/2,moveBox.y+moveBox.height/2);
+ await page.mouse.down();await page.mouse.move(moveBox.x+moveBox.width/2-36,moveBox.y+moveBox.height/2-16,{steps:6});await page.mouse.up();
+ const afterDrag=await page.evaluate(()=>window.getProductSettings().t9);
+ assert.notDeepEqual(afterDrag,beforeDrag);
  await page.getByRole('button',{name:'完成',exact:true}).tap();
+ assert.deepEqual(await page.evaluate(()=>window.getProductSettings().t9),afterDrag);
  assert.equal(await page.locator('.df-edges').isVisible(),false);
  assert.equal(await page.locator('.df-footer').isVisible(),true);
  assert.equal(await page.locator('.df-composing').textContent(),'64');

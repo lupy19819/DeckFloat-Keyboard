@@ -422,7 +422,15 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
         update({ presentation: patch ? "已隐藏网页背景并解除网页占位" : "未匹配网页 Positioner，保留原状" });
       }
       if (product?.settings.enabled && !options.geometry && !options.unicode) {
-        mounted = mountProduct(host, owner, root, product, value => update({ product: value }),
+        const mountedLayout=product.settings.layout;
+        const mountedProduct:Product={...product,save(frame){
+          // Geometry persists immediately. Keep the controller snapshot aligned
+          // with the live frame, so finishing an edit is not a layout reset.
+          if(!product||product.settings.layout!==mountedLayout||session?.number!==number)return;
+          product.settings={...product.settings,[mountedLayout]:frame};
+          product.save(frame);
+        }};
+        mounted = mountProduct(host, owner, root, mountedProduct, value => update({ product: value }),
           (event, result, metrics) => log.record(number, event, result, metrics),lookup,transferred,dismiss);
         cleanup.push(() => mounted?.release(keepWarm,keepComposition));
       } else if (product?.settings.enabled) {
