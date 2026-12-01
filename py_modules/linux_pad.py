@@ -62,6 +62,12 @@ class Pad:
         self.dropped=False
         self.dirty=False
         self.stamp=0
+        self.snapshot_allowed=False
+        self.monotonic_events=False
+        self.snapshot_mode=False
+        self.last_event=time.monotonic()
+        self.last_snapshot=0
+        self.event_count=0
         self.serial=0
         self.latest=None
         self.sync()
@@ -75,6 +81,25 @@ class Pad:
             self.raw[axis]=val
         self.trigger=[False,False]
         self.latest=self.frame(time.monotonic()*1000)
+
+    def snapshot(self):
+        # EVIOCGRAB blocks delivery to this fd, not updates to input_dev state.
+        # Use only for identified ASUS/Xbox-compatible complete gamepads.
+        now=time.monotonic()
+        if not self.snapshot_allowed or now-self.last_event<.15 or now-self.last_snapshot<.025:return None
+        self.last_snapshot=now
+        old=self.latest
+        self.pressed=bits(self.fd,0x18,96)
+        for a in self.raw:
+            val,*_=absinfo(self.fd,a)
+            self.raw[a]=val
+        current=self.frame(now*1000)
+        if old is None or (old['axes'],old['buttons'])!=(current['axes'],current['buttons']):
+            changed_source=not self.snapshot_mode
+            self.snapshot_mode=True
+            self.latest=current
+            return current,changed_source
+        return None
 
     def frame(self,stamp):
         axes=[axis_value(self.raw[a],*self.ranges[a]) for a in AXES]
@@ -97,6 +122,9 @@ class Pad:
         return {"axes":axes,"buttons":buttons,"time":stamp,"seq":self.serial}
 
     def feed(self,sec,usec,typ,code,value):
+        if typ in (EV_KEY,EV_ABS):
+            self.last_event=time.monotonic()
+            self.event_count+=1
         if typ==EV_SYN and code==SYN_DROPPED:
             self.dropped=True
             self.dirty=False
@@ -117,7 +145,7 @@ class Pad:
             self.raw[code]=value
         elif typ==EV_SYN and code==SYN_REPORT and self.dirty:
             self.dirty=False
-            next_frame=self.frame(sec*1000+usec/1000)
+            next_frame=self.frame(sec*1000+usec/1000 if self.monotonic_events else time.monotonic()*1000)
             old=self.latest
             self.latest=next_frame
             if old is None or (old["axes"],old["buttons"])!=(next_frame["axes"],next_frame["buttons"]):
@@ -145,12 +173,69 @@ def open_pad(path):
         sys_path=os.path.realpath('/sys/class/input/'+os.path.basename(path)+'/device')
         virtual='/devices/virtual/input/' in sys_path
         pad=Pad(fd,path,keys,axes,device_buttons(vendor,product,virtual))
+        pad.snapshot_allowed=(vendor,product) in {(0x0b05,0x1abe),(0x0b05,0x1b4c),(0x045e,0x028e),(0x045e,0x0b00),(0x045e,0x0b12),(0x28de,0x11ff)}
+        try:
+            fcntl.ioctl(fd,(1<<30)|(4<<16)|(ord('E')<<8)|0xa0,struct.pack('i',time.CLOCK_MONOTONIC))
+            pad.monotonic_events=True
+        except OSError:pass
         if any(pad.ranges[a][0]>=pad.ranges[a][1] for a in AXES):
             return None
         fd=-1
         return pad
     finally:
         if fd>=0:os.close(fd)
+
+DECK_PIDS={0x1205,0x12f0,0x12fa,0x12fb,0x12fc,0x12fd,0x12fe,0x12ff}
+DECK_MASKS=(0x80,0x20,0x40,0x10,8,4,2,1,0x1000,0x4000,0x400000,0x4000000,0x100,0x800,0x400,0x200,0x2000)
+
+def deck_report(data):
+    # Linux hid-steam / SDL / InputPlumber PackedInputDataReport.
+    if len(data)!=64 or data[:3]!=b'\x01\x00\x09':return None
+    mask=struct.unpack_from('<I',data,8)[0]
+    sticks=struct.unpack_from('<hhhh',data,48)
+    axes=[max(-1.,min(1.,v/32767))*(-1 if i%2 else 1) for i,v in enumerate(sticks)]
+    return {"axes":axes,"buttons":[bool(mask&b) for b in DECK_MASKS]}
+
+class DeckHid:
+    def __init__(self,fd,path):
+        self.fd,self.path=fd,path
+        self.latest=None
+        self.serial=0
+        self.event_count=0
+    def read(self):
+        result=[]
+        reset=False
+        for _ in range(256):
+            try:data=os.read(self.fd,256)
+            except BlockingIOError:break
+            if not data:raise OSError(errno.ENODEV,'removed')
+            f=deck_report(data)
+            if f is None:continue
+            self.event_count+=1
+            if self.latest is not None and (f['axes'],f['buttons'])==(self.latest['axes'],self.latest['buttons']):continue
+            self.serial+=1
+            f.update(time=time.monotonic()*1000,seq=self.serial)
+            self.latest=f
+            result.append(f)
+            if len(result)>MAX_FRAMES:
+                reset=True;result=[]
+        else:reset=True
+        return result,reset
+    def close(self):
+        if self.fd>=0:os.close(self.fd);self.fd=-1
+
+def open_deck_hid(path):
+    node=os.path.basename(path)
+    directory='/sys/class/hidraw/'+node+'/device/'
+    with open(directory+'uevent') as f:
+        ident=next((line.strip().split('=')[1] for line in f if line.startswith('HID_ID=')),None)
+    if not ident:return None
+    _,vid,pid=(int(x,16) for x in ident.split(':'))
+    if vid!=0x28de or pid not in DECK_PIDS:return None
+    with open(directory+'report_descriptor','rb') as f:desc=f.read(4096)
+    if not desc.startswith(b'\x06\xff\xff\x09\x01\xa1\x01'):return None
+    fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|os.O_CLOEXEC)
+    return DeckHid(fd,path)
 
 class LinuxPad:
     """One lease, one selected complete source. Read batches, not last-state polling."""
@@ -186,13 +271,13 @@ class LinuxPad:
 
     def scan(self):
         self.denied=0
-        for path in sorted(glob.glob("/dev/input/event*")):
+        for path in sorted(glob.glob('/dev/hidraw*')+glob.glob('/dev/input/event*')):
             if path in self.pads:continue
             try:
-                pad=open_pad(path)
+                pad=open_deck_hid(path) if '/hidraw' in path else open_pad(path)
                 if pad:self.pads[path]=pad
             except PermissionError:self.denied+=1
-            except OSError:pass
+            except (OSError,ValueError):pass
 
     def poll(self,token):
         if not self.token or token!=self.token:return {"status":"stale","frames":[]}
@@ -205,12 +290,24 @@ class LinuxPad:
         for path,pad in list(self.pads.items()):
             # Bound work and do not accumulate events for other devices.
             try:
+                if isinstance(pad,DeckHid):
+                    incoming,overflow=pad.read()
+                    if self.selected is None and not reset and any(intentional(f) for f in incoming):
+                        self.selected=path;reset=True
+                    if self.selected==path:
+                        frames.extend(incoming);reset|=overflow
+                    continue
                 for _ in range(8):
                     try:data=os.read(pad.fd,EVENT.size*64)
                     except BlockingIOError:break
                     if not data:raise OSError(errno.ENODEV,"removed")
                     if len(data)%EVENT.size:raise OSError(errno.EIO,"partial report")
                     for ev in EVENT.iter_unpack(data):
+                        if pad.snapshot_mode:
+                            # A real stream resumed; resynchronize rather than replay stale edges.
+                            pad.snapshot_mode=False
+                            pad.sync()
+                            if self.selected==path:reset=True
                         frame=pad.feed(*ev)
                         if frame=="resync":
                             if self.selected==path:reset=True
@@ -225,6 +322,12 @@ class LinuxPad:
                         frames=[]
                 else:
                     if self.selected==path:reset=True
+                snapshot=pad.snapshot() if self.selected in (None,path) else None
+                if snapshot is not None:
+                    f,changed_source=snapshot
+                    if self.selected is None and not reset and intentional(f):self.selected=path;reset=True
+                    if self.selected==path:
+                        frames.append(f);reset|=changed_source
             except OSError:
                 pad.close()
                 del self.pads[path]
@@ -232,8 +335,12 @@ class LinuxPad:
                     self.selected=None
                     reset=True
         if self.selected is None:
-            return {"status":"waiting" if self.pads else "permission" if self.denied else "missing","frames":[]}
+            return {"status":"waiting" if self.pads else "permission" if self.denied else "missing","frames":[],"counts":self.counts()}
         pad=self.pads[self.selected]
         if reset or len(frames)>MAX_FRAMES:frames=[pad.latest];reset=True
         if not frames:frames=[pad.latest]
-        return {"status":"ready","reset":reset,"frames":[dict(f,id=self.selected) for f in frames]}
+        kind="hid" if isinstance(pad,DeckHid) else "snapshot" if pad.snapshot_mode else "evdev"
+        return {"status":"ready","reset":reset,"frames":[dict(f,id=kind+":"+self.selected) for f in frames],"counts":self.counts()}
+
+    def counts(self):
+        return [sum(not isinstance(p,DeckHid) for p in self.pads.values()),sum(isinstance(p,DeckHid) for p in self.pads.values()),sum(p.event_count for p in self.pads.values()),self.denied]

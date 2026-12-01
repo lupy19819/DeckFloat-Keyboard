@@ -7,6 +7,8 @@ const messages:Record<string,string>={
   "Steam 手柄状态异常，请松开按键":"Invalid Steam controller state; release buttons",
   "Steam 手柄已就绪":"Steam controller ready",
   "Linux 手柄已就绪":"Linux controller ready",
+  "HID 手柄已就绪":"HID controller ready",
+  "Linux 状态手柄已就绪":"Linux state controller ready",
   "请拨动摇杆，再松开回中":"Move a stick, then release to center",
   "Linux 手柄读取权限不足":"Linux controller permission denied",
   "移动面板":"Move panel",

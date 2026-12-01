@@ -7,7 +7,7 @@ class LinuxPadTest(unittest.TestCase):
         p.fd=-1;p.keys=set(BUTTONS);p.axes={0,1,3,4,16,17};p.button_map=BUTTONS
         p.ranges={a:(-32768,32767) for a in (0,1,3,4)}
         p.raw={a:0 for a in (0,1,3,4,16,17)}
-        p.pressed=set();p.trigger=[False,False];p.dropped=False;p.dirty=False;p.serial=0;p.latest=p.frame(0)
+        p.pressed=set();p.trigger=[False,False];p.dropped=False;p.dirty=False;p.serial=0;p.monotonic_events=True;p.event_count=0;p.latest=p.frame(0)
         return p
     def test_axes(self):
         self.assertEqual(axis_value(-32768,-32768,32767),-1)
@@ -49,3 +49,22 @@ class LinuxPadTest(unittest.TestCase):
         self.assertFalse(intentional({"axes":[.1,.1,.2,.2],"buttons":[False]*17}))
         self.assertTrue(intentional({"axes":[.5,.5,0,0],"buttons":[False]*17}))
         self.assertTrue(intentional({"axes":[0]*4,"buttons":[True]+[False]*16}))
+
+    def test_deck_report(self):
+        import struct
+        from py_modules.linux_pad import deck_report
+        data=bytearray(64);data[:4]=bytes([1,0,9,64])
+        struct.pack_into('<I',data,8,0x80|0x2|0x4000000)
+        struct.pack_into('<hhhh',data,48,32767,-32767,-32767,32767)
+        f=deck_report(data)
+        self.assertEqual(f['axes'],[1,1,-1,-1])
+        self.assertEqual([i for i,b in enumerate(f['buttons']) if b],[0,6,11])
+        self.assertIsNone(deck_report(bytes(64)))
+        self.assertIsNone(deck_report(data[:63]))
+    def test_grabbed_ally_snapshot(self):
+        from unittest.mock import patch
+        p=self.pad();p.snapshot_allowed=True;p.snapshot_mode=False;p.last_event=0;p.last_snapshot=0
+        with patch('py_modules.linux_pad.bits',return_value={BUTTONS[6]}),patch('py_modules.linux_pad.absinfo',side_effect=lambda fd,a:(32767 if a==0 else 0,-32768,32767,0,0,0)):
+            frame,changed=p.snapshot()
+            self.assertTrue(changed);self.assertTrue(frame['buttons'][6]);self.assertEqual(frame['axes'][0],1)
+            self.assertTrue(p.snapshot_mode)

@@ -1,10 +1,10 @@
 import type {PadFrame} from "./controller-source.ts";
-export type LinuxPadReply={status:string;reset?:boolean;frames?:PadFrame[]};
+export type LinuxPadReply={status:string;reset?:boolean;frames?:PadFrame[];counts?:number[]};
 export type LinuxPadRpc={start(token:string):Promise<LinuxPadReply>;poll(token:string):Promise<LinuxPadReply>;close(token:string):Promise<unknown>};
 // RPC only while an active, focused controller keyboard exists. Backend owns a short lease.
 export function linuxPadSource(win:Window,signal:AbortSignal,rpc?:LinuxPadRpc){
   let token="",generation=0,timer:number|undefined,frames:PadFrame[]=[],last=0,ready=false,reset=false;
-  let status="missing";
+  let status="missing",counts:number[]=[];
   function stop(){
     generation++;if(timer!==undefined)win.clearTimeout(timer);timer=undefined;
     const previous=token;token="";frames=[];ready=false;reset=false;status="missing";
@@ -16,6 +16,7 @@ export function linuxPadSource(win:Window,signal:AbortSignal,rpc?:LinuxPadRpc){
       const reply=await (first?rpc.start(id):rpc.poll(id));
       if(epoch!==generation||signal.aborted){if(first)void rpc.close(id).catch(()=>{});return;}
       status=reply.status;
+      if(Array.isArray(reply.counts)&&reply.counts.length===4&&reply.counts.every(n=>Number.isSafeInteger(n)&&n>=0))counts=reply.counts;
       last=win.performance.now();
       if(reply.status==="ready"&&Array.isArray(reply.frames)&&reply.frames.length&&reply.frames.every(f=>typeof f.id==="string"&&f.axes?.length===4&&f.axes.every(a=>Number.isFinite(a)&&Math.abs(a)<=1)&&f.buttons?.length===17&&f.buttons.every(b=>typeof b==="boolean"))){
         if(reply.reset||frames.length+reply.frames.length>128){frames=[];reset=true;}
@@ -39,7 +40,7 @@ export function linuxPadSource(win:Window,signal:AbortSignal,rpc?:LinuxPadRpc){
     },
     take(){
       if(win.performance.now()-last>750){ready=false;frames=[];reset=true;}
-      const out={ready,reset,frames,status};frames=[];reset=false;return out;
+      const out={ready,reset,frames,status,counts};frames=[];reset=false;return out;
     }
   };
 }
