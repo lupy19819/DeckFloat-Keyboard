@@ -84,10 +84,37 @@ try {
     await view.getByRole("button",{name:"Switch English layout"}).tap();
     assert.equal(await view.locator(".df-keys").getAttribute("data-english-layout"),"t9");
     assert.equal(await view.getByRole("button",{name:"1 分词"}).count(),0);
-    await page.evaluate(()=>window.product({locale:"zh-CN"}));
+    assert.ok(!/[\u4e00-\u9fff]/.test(await view.innerText()));
     await page.evaluate(()=>{window.noIme=false;window.product({locale:"zh-CN"});window.openKeyboard();});
+    await page.getByLabel("DeckFloat 九键").waitFor();
+    await page.locator('.df-t9:not([aria-busy])').waitFor();
+    assert.equal(await page.locator(".df-keys").getAttribute("data-language"),"中");
     await page.close();
     console.log("PASS English profile: no Rime, T9/QWERTY switch, localized keyboard");
+  }
+  {
+    const page=await browser.newPage({viewport:{width:1280,height:800}});
+    await loadFixture(page);
+    await page.evaluate(()=>{
+      window.noIme=true;
+      window.pad={index:0,id:"test",connected:true,mapping:"standard",axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
+      Object.defineProperty(navigator,"getGamepads",{configurable:true,value:()=>[window.pad]});
+      window.product({layout:"t9",locale:"en",interaction:"controller"});window.openKeyboard();
+    });
+    const view=page.getByLabel("DeckFloat keypad");
+    await view.getByText("Controller ready",{exact:true}).waitFor();
+    const press=async(index,axes=[0,0,0,0])=>page.evaluate(async({index,axes})=>{window.pad.axes=axes;window.pad.buttons[index]={pressed:true,value:1};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));window.pad.buttons[index]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},{index,axes});
+    await press(6,[-1,0,0,0]);await press(6,[1,-1,0,0]);
+    await view.getByText("hello",{exact:true}).waitFor();
+    await press(7);await page.waitForFunction(()=>document.querySelector("#target").value==="he");
+    await view.getByText("Controller ready",{exact:true}).waitFor();
+    await press(15);
+    await press(7,[0,0,-1,0]);await page.waitForFunction(()=>document.querySelector("#target").value==="hej");
+    await view.getByText("Controller ready",{exact:true}).waitFor();
+    await press(6,[-1,0,0,0]);assert.equal(await view.getByText("English candidates",{exact:true}).count(),0);
+    assert.ok(!/[\u4e00-\u9fff]/.test(await view.innerText()));
+    await page.close();
+    console.log("PASS English controller profile: no Rime, English-only UI and T9/ABC");
   }
   // Controller integration: real panel coordinator, simulated Gamepad API and Rime fixture.
   {

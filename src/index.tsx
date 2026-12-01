@@ -209,13 +209,13 @@ export default definePlugin(() => {
     async function saveCredential() {
       if (credentialBusy || updateBusy) return;
       const field = tokenInput();
-      if (!field || !field.value.trim()) { setCredentialMessage(tr("请先粘贴 GitHub 只读 Token")); return; }
+      if (!field || !field.value.trim()) { setCredentialMessage("请先粘贴 GitHub 只读 Token"); return; }
       const value = field.value;
-      if (!validCredential(value)) { setCredentialMessage(tr("令牌格式不正确")); return; }
+      if (!validCredential(value)) { setCredentialMessage("令牌格式不正确"); return; }
       const entryCrypto = field.ownerDocument.defaultView?.crypto ?? host.crypto;
       // Keep the masked value for an explicit retry on failure; clear on
       // successful save or unmount via the field observer.
-      credentialBusy = true; setSavingCredential(true); setCredentialMessage(tr("正在验证仓库读取权限…"));
+      credentialBusy = true; setSavingCredential(true); setCredentialMessage("正在验证仓库读取权限…");
       try {
         const result = await importCredential(value, entryCrypto, credentialBegin, credentialSave);
         const labels: Record<string,string> = {
@@ -260,7 +260,7 @@ export default definePlugin(() => {
       if (credentialBusy || updateBusy) return;
       credentialBusy=true; setSavingCredential(true);
       try { const r=await credentialRemove(); setCredentialMessage(r.status==="removed"?tr("已移除本地授权"):tr("无法移除授权")); if(r.status==="removed") { updateFlow.dismiss(); setShowCredential(false); } }
-      catch { setCredentialMessage(tr("无法移除授权")); }
+      catch { setCredentialMessage("无法移除授权"); }
       finally { credentialBusy=false; setSavingCredential(false); }
     }
     const update = useSyncExternalStore(updateFlow.subscribe, updateFlow.getSnapshot);
@@ -340,7 +340,7 @@ export default definePlugin(() => {
         <PanelSectionRow><ToggleField label={tr("点击输入框自动唤起键盘")} description={tr("补充 Steam 界面和插件的普通文本框；游戏内部仍由游戏或快捷键唤起")} checked={settings.autoOpen!==false} onChange={value=>change({autoOpen:value})}/></PanelSectionRow>
       </PanelSection>
       <PanelSection title={tr("语言与输入")}>
-        <PanelSectionRow><ButtonItem layout="below" onClick={()=>change({locale:"zh-CN"})}>{!englishProfile?"✓ ":""}{englishProfile?"Chinese (Simplified)":"简体中文"}</ButtonItem><ButtonItem layout="below" onClick={()=>change({locale:"en"})}>{englishProfile?"✓ ":""}English</ButtonItem></PanelSectionRow>
+        <PanelSectionRow><ButtonItem layout="below" onClick={()=>change({locale:"zh-CN"})}>{(!englishProfile?"✓ ":"")+(englishProfile?"Chinese (Simplified)":"简体中文")}</ButtonItem><ButtonItem layout="below" onClick={()=>change({locale:"en"})}>{(englishProfile?"✓ ":"")+"English"}</ButtonItem></PanelSectionRow>
         {englishProfile?<PanelSectionRow><div>English T9 and QWERTY · Built-in offline dictionary</div></PanelSectionRow>:<>
         <PanelSectionRow><div>{tr("Steam 原生语言 · 系统内置")}</div></PanelSectionRow>
         <PanelSectionRow><div style={{lineHeight:1.5}}>{tr("简体中文 · 九键拼音")}<br/>{labelResource(resource.local)}{resource.local==="installed" ? (resource.version ? tr(" · 资源 v")+resource.version : tr(" · 旧版兼容资源")) : ""}</div></PanelSectionRow>
@@ -390,7 +390,7 @@ export default definePlugin(() => {
           <PanelSectionRow><ButtonItem layout="below" disabled={savingCredential || updateBusy || entryState !== "ready"} onClick={saveCredential}>{tr("验证并保存授权")}</ButtonItem></PanelSectionRow>
           <PanelSectionRow><ButtonItem layout="below" disabled={savingCredential || updateBusy} onClick={removeCredential}>{tr("移除本地授权")}</ButtonItem></PanelSectionRow>
         </>}
-        {credentialMessage && <PanelSectionRow><div role="status">{credentialMessage}</div></PanelSectionRow>}
+        {credentialMessage && <PanelSectionRow><div role="status">{tr(credentialMessage)}</div></PanelSectionRow>}
         </>}
         <PanelSectionRow><ToggleField label={tr("更新帮助与私有仓库授权")} checked={showUpdateHelp} onChange={setShowUpdateHelp}/></PanelSectionRow>
         {(showUpdateHelp || update.phase === "auth") && <PanelSectionRow><div style={{fontSize:13,lineHeight:1.5,overflowWrap:"anywhere"}}>
@@ -423,18 +423,18 @@ export default definePlugin(() => {
           <ButtonItem layout="below" onClick={async () => {
             const diagnostics = controller.getDiagnostics();
             if (!diagnostics.rows.length) {
-              setExportStatus(tr("请先开启诊断"));
+              setExportStatus("请先开启诊断");
               return;
             }
             try {
               const result = await exportDiagnostics(diagnostics);
               setExportStatus(result?.status === "saved" ? tr("已保存到插件 data 目录的 diagnostics.json") : tr("导出失败"));
             } catch {
-              setExportStatus(tr("导出失败"));
+              setExportStatus("导出失败");
             }
           }}>{tr("导出诊断 JSON")}</ButtonItem>
         </PanelSectionRow>
-        {exportStatus && <PanelSectionRow><div>{exportStatus}</div></PanelSectionRow>}
+        {exportStatus && <PanelSectionRow><div>{tr(exportStatus)}</div></PanelSectionRow>}
         </>}
       </PanelSection>
       </>

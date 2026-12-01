@@ -1,3 +1,4 @@
+import { translate } from "../../product/i18n.ts";
 import { mountProduct } from "../../product/panel.ts";
 import type { Product } from "../../product/panel.ts";
 import type { CompositionSession } from "../../product/composition.ts";
@@ -407,7 +408,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       armedRoute = undefined;
       armedApp = undefined;
       armedRef = undefined;
-      if (button && !used) button.textContent = "准备 Unicode";
+      if (button && !used) button.textContent = translate(product?.settings.locale,"准备 Unicode");
     }
 
     try {
@@ -487,7 +488,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
           button = doc.createElement("button");
           button.type = "button";
           button.tabIndex = -1;
-          button.textContent = "准备 Unicode";
+          button.textContent = translate(product?.settings.locale,"准备 Unicode");
           button.style.cssText = `${controlStyle};right:0;top:0`;
           const control = button;
           isolateControl(control, signal);
@@ -524,7 +525,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
                 armedApp = owner.MainRunningAppID;
                 armedRef = manager?.m_currentVirtualKeyboardRef;
                 log.record(number, "unicode", 1);
-                control.textContent = "填入固定样本";
+                control.textContent = translate(product?.settings.locale,"填入固定样本");
                 update({ unicode: "已准备 · 请确认受控测试输入框" });
                 return;
               }

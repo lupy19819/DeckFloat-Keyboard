@@ -317,4 +317,4 @@ export function translate(locale:Locale|undefined,value:string):string{
  return value;
 }
 export const translator=(locale:Locale|undefined)=>(value:string)=>translate(locale,value);
-export function releaseNotes(locale:Locale|undefined,notes:string):string{if(locale!=="en")return notes;const match=notes.match(/^## English\s*\n([\s\S]*)/m);return match?match[1].trim():notes;}
+export function releaseNotes(locale:Locale|undefined,notes:string):string{if(locale!=="en")return notes;const match=notes.match(/^## English\s*\n([\s\S]*)/m);return match?match[1].trim():/[\u4e00-\u9fff]/.test(notes)?"Release notes are available on GitHub.":notes;}

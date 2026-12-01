@@ -42,7 +42,7 @@ export function keypad(doc: Document, submit: (key: Key, held?: () => boolean) =
   let uppercase = initial?.uppercase??false, symbolPage = initial?.symbolPage??0;
   let cancelHold: (() => void) | undefined;
   let state = emptyContext;
-  let englishExact=englishProfile?(initial?.mode==="EN"&&initial?.englishExact===true):true, englishSequence=mode==="EN"&&!englishExact?initial?.englishSequence??"":"", englishPage=initial?.englishPage??0;
+  let englishExact=englishProfile?(initial?.englishExact===true):true, englishSequence=mode==="EN"&&!englishExact?initial?.englishSequence??"":"", englishPage=initial?.englishPage??0;
   let englishCache="",englishMatches:string[]=[];
   const englishPredicting=()=>mode==="EN"&&!englishExact;
   const cased=(word:string)=>uppercase?word.toUpperCase():word;
