@@ -1,10 +1,10 @@
 import unittest
-from py_modules.linux_pad import axis_value,trigger_value,Pad,BUTTONS,EV_ABS,EV_KEY,EV_SYN,SYN_REPORT,SYN_DROPPED
+from py_modules.linux_pad import axis_value,trigger_value,Pad,BUTTONS,EV_ABS,EV_KEY,EV_SYN,SYN_REPORT,SYN_DROPPED,device_buttons,intentional
 
 class LinuxPadTest(unittest.TestCase):
     def pad(self):
         p=Pad.__new__(Pad)
-        p.fd=-1;p.keys=set(BUTTONS);p.axes={0,1,3,4,16,17}
+        p.fd=-1;p.keys=set(BUTTONS);p.axes={0,1,3,4,16,17};p.button_map=BUTTONS
         p.ranges={a:(-32768,32767) for a in (0,1,3,4)}
         p.raw={a:0 for a in (0,1,3,4,16,17)}
         p.pressed=set();p.trigger=[False,False];p.dropped=False;p.dirty=False;p.serial=0;p.latest=p.frame(0)
@@ -39,3 +39,12 @@ class LinuxPadTest(unittest.TestCase):
         self.assertIsNone(p.feed(1,0,EV_KEY,BUTTONS[6],1))
         self.assertEqual(p.feed(1,0,EV_SYN,SYN_REPORT,0),"resync")
         self.assertNotIn(BUTTONS[6],p.pressed)
+
+    def test_xbox_xy_aliases(self):
+        self.assertEqual(device_buttons(0x045e,0x028e)[2:4],(0x133,0x134))
+        self.assertEqual(device_buttons(0x28de,0x11ff)[2:4],(0x133,0x134))
+        self.assertEqual(device_buttons(0x054c,0x0ce6)[2:4],(0x134,0x133))
+    def test_intentional_selection(self):
+        self.assertFalse(intentional({"axes":[.1,.1,.2,.2],"buttons":[False]*17}))
+        self.assertTrue(intentional({"axes":[.5,.5,0,0],"buttons":[False]*17}))
+        self.assertTrue(intentional({"axes":[0]*4,"buttons":[True]+[False]*16}))

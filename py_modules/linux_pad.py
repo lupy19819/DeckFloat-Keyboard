@@ -1,10 +1,8 @@
 """Read-only Linux gamepad adapter. No grabs, writes, keyboard monitoring or system changes."""
 import asyncio
-import ctypes
 import errno
 import fcntl
 import glob
-import math
 import os
 import struct
 import time
@@ -18,6 +16,7 @@ AXES = (0,1,3,4)
 HAT_X,HAT_Y=16,17
 EVENT=struct.Struct("@llHHi")
 ABSINFO=struct.Struct("=iiiiii")
+INPUTID=struct.Struct("=HHHH")
 MAX_FRAMES=128
 
 def ioctl_read(n,size):
@@ -33,6 +32,17 @@ def absinfo(fd,axis):
     fcntl.ioctl(fd,ioctl_read(0x40+axis,len(buf)),buf,True)
     return ABSINFO.unpack(buf)
 
+def device_buttons(vendor,product):
+    # xpad reports X as BTN_X/BTN_NORTH and Y as BTN_Y/BTN_WEST.
+    # Steam's X360 virtual output and Microsoft's Xbox-compatible devices use this layout.
+    if vendor==0x045e or (vendor,product)==(0x28de,0x11ff):
+        return BUTTONS[:2]+(0x133,0x134)+BUTTONS[4:]
+    return BUTTONS
+
+def intentional(frame):
+    a=frame["axes"]
+    return any(frame["buttons"][:16]) or a[0]*a[0]+a[1]*a[1]>=.62**2 or a[2]*a[2]+a[3]*a[3]>=.62**2
+
 def axis_value(value,lo,hi):
     if hi<=lo:return 0.0
     return max(-1.0,min(1.0,2*(value-lo)/(hi-lo)-1))
@@ -42,8 +52,9 @@ def trigger_value(value,lo,hi,held):
     return (value-lo)/(hi-lo)>=(.45 if held else .65)
 
 class Pad:
-    def __init__(self,fd,path,keys,axes):
+    def __init__(self,fd,path,keys,axes,button_map=BUTTONS):
         self.fd,self.path,self.keys,self.axes=fd,path,keys,axes
+        self.button_map=button_map
         self.ranges={}
         self.raw={}
         self.pressed=set()
@@ -67,7 +78,7 @@ class Pad:
 
     def frame(self,stamp):
         axes=[axis_value(self.raw[a],*self.ranges[a]) for a in AXES]
-        buttons=[b in self.pressed for b in BUTTONS]
+        buttons=[b in self.pressed for b in self.button_map]
         for i,choices in enumerate(((2,10),(5,9))):
             # Prefer the physical digital trigger when advertised, otherwise use its analog axis.
             if BUTTONS[6+i] not in self.keys:
@@ -128,7 +139,10 @@ def open_pad(path):
             return None
         if not all(BUTTONS[6+i] in keys or bool(set(a)&axes) for i,a in enumerate(((2,10),(5,9)))):
             return None
-        pad=Pad(fd,path,keys,axes)
+        ident=bytearray(INPUTID.size)
+        fcntl.ioctl(fd,ioctl_read(0x02,len(ident)),ident,True)
+        _,vendor,product,_=INPUTID.unpack(ident)
+        pad=Pad(fd,path,keys,axes,device_buttons(vendor,product))
         if any(pad.ranges[a][0]>=pad.ranges[a][1] for a in AXES):
             return None
         fd=-1
@@ -199,7 +213,7 @@ class LinuxPad:
                         if frame=="resync":
                             if self.selected==path:reset=True
                         elif frame is not None:
-                            if self.selected is None and not reset:
+                            if self.selected is None and not reset and intentional(frame):
                                 # First meaningful input picks the active pad; it is never submitted.
                                 self.selected=path
                                 reset=True
@@ -218,6 +232,6 @@ class LinuxPad:
         if self.selected is None:
             return {"status":"waiting" if self.pads else "permission" if self.denied else "missing","frames":[]}
         pad=self.pads[self.selected]
-        if reset:frames=[pad.latest]
+        if reset or len(frames)>MAX_FRAMES:frames=[pad.latest];reset=True
         if not frames:frames=[pad.latest]
         return {"status":"ready","reset":reset,"frames":[dict(f,id=self.selected) for f in frames]}

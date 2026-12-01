@@ -38,12 +38,12 @@ function menu(kind:string,cells:(Entry|undefined)[]):Menu{return {kind,cells,key
 function indexed(kind:string,words:string[],offset:number,entry:(w:string,i:number)=>Entry):Menu{
   return menu(kind,Array.from({length:9},(_,j)=>{const i=candidateIndex(offset,j,words.length);return i===undefined?undefined:entry(words[i],i);}));
 }
-export function mountController(doc:Document,signal:AbortSignal,choose:Parameters<typeof keypad>[1],active:()=>boolean,touch:()=>void,dismiss?:()=>boolean,locale?:Locale,steamInput?:SteamInputSource,linuxRpc?:LinuxPadRpc){
+export function mountController(doc:Document,signal:AbortSignal,choose:Parameters<typeof keypad>[1],active:()=>boolean,touch:()=>void,dismiss?:()=>boolean,locale?:Locale,steamInput?:SteamInputSource,linuxRpc?:LinuxPadRpc,onUnavailable?:()=>void){
   const tr=translator(locale),englishProfile=locale==="en";
   const win=doc.defaultView!;
   const source=controllerSource(win,signal,steamInput);
   const linux=linuxPadSource(win,signal,linuxRpc);
-  let inputReady=false,linuxOwner=false;
+  let inputReady=false,linuxOwner=false,missingSince:number|undefined;
   const element=doc.createElement("div");element.dataset.dfController="true";
   Object.assign(element.style,{display:"flex",flexDirection:"column",flex:"1",minHeight:"0",gap:"5px"});
   const preedit=doc.createElement("div");preedit.setAttribute("aria-live","polite");
@@ -123,7 +123,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     else if(entry.kind==="letter"||entry.kind==="literal")queueLiteral(entry.value);
     centerExact=false;
   }
-  const suspend=()=>{inputEpoch++;source.reset();linux.active(false);inputReady=false;linuxOwner=false;resetPhysical();};
+  const suspend=()=>{inputEpoch++;source.reset();linux.active(false);inputReady=false;linuxOwner=false;missingSince=undefined;resetPhysical();};
   win.addEventListener("blur",suspend,{signal});doc.addEventListener("visibilitychange",suspend,{signal});
   function tick(){
     if(signal.aborted)return;raf=win.requestAnimationFrame(tick);
@@ -135,10 +135,12 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     if(raw.ready&&!raw.frames.length)return;
     inputReady=sample.frames.length>0;
     if(!sample.frames.length){
+      if(linuxRpc){missingSince??=win.performance.now();if(win.performance.now()-missingSince>=8000){onUnavailable?.();return;}}
       resetPhysical();
       setStatus(sample.status==="waiting"?"等待 Steam 手柄状态，请松开按键":sample.status==="invalid"?"Steam 手柄状态异常，请松开按键":sample.status==="multiple"?"检测到多个手柄，请使用触屏九键":sample.status==="unmapped"?"检测到手柄，但浏览器未提供标准映射":sample.status==="registrationFailed"?"Steam 手柄订阅失败，正在重试":raw.status==="waiting"?"请拨动摇杆，再松开回中":raw.status==="permission"?"Linux 手柄读取权限不足":"Steam 原生接口不可用，浏览器未检测到手柄");
       render();return;
     }
+    missingSince=undefined;
     // A recipient change can occur inside active() or processFrame(). Do not replay an old batch into the new field.
     const epoch=inputEpoch;
     for(const pad of sample.frames){if(signal.aborted||editing||doc.hidden||!doc.hasFocus()||!active()||epoch!==inputEpoch)break;processFrame(pad,sample.status);}

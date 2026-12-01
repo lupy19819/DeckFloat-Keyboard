@@ -21,7 +21,7 @@ export function linuxPadSource(win:Window,signal:AbortSignal,rpc?:LinuxPadRpc){
         if(reply.reset||frames.length+reply.frames.length>128){frames=[];reset=true;}
         frames.push(...reply.frames);ready=true;
       }else{frames=[];ready=false;reset=true;}
-      timer=win.setTimeout(()=>void pump(id,epoch,false),25);
+      timer=win.setTimeout(()=>void pump(id,epoch,reply.status==="stale"),reply.status==="stale"?100:25);
     }catch{
       if(epoch!==generation)return;
       frames=[];ready=false;reset=true;status="error";
