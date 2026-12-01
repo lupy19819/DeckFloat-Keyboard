@@ -32,10 +32,10 @@ def absinfo(fd,axis):
     fcntl.ioctl(fd,ioctl_read(0x40+axis,len(buf)),buf,True)
     return ABSINFO.unpack(buf)
 
-def device_buttons(vendor,product):
+def device_buttons(vendor,product,virtual=False):
     # xpad reports X as BTN_X/BTN_NORTH and Y as BTN_Y/BTN_WEST.
     # Steam's X360 virtual output and Microsoft's Xbox-compatible devices use this layout.
-    if vendor==0x045e or (vendor,product)==(0x28de,0x11ff):
+    if (vendor==0x045e and not virtual) or (vendor,product)==(0x28de,0x11ff):
         return BUTTONS[:2]+(0x133,0x134)+BUTTONS[4:]
     return BUTTONS
 
@@ -142,7 +142,9 @@ def open_pad(path):
         ident=bytearray(INPUTID.size)
         fcntl.ioctl(fd,ioctl_read(0x02,len(ident)),ident,True)
         _,vendor,product,_=INPUTID.unpack(ident)
-        pad=Pad(fd,path,keys,axes,device_buttons(vendor,product))
+        sys_path=os.path.realpath('/sys/class/input/'+os.path.basename(path)+'/device')
+        virtual='/devices/virtual/input/' in sys_path
+        pad=Pad(fd,path,keys,axes,device_buttons(vendor,product,virtual))
         if any(pad.ranges[a][0]>=pad.ranges[a][1] for a in AXES):
             return None
         fd=-1

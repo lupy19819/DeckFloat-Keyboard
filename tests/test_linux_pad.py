@@ -44,6 +44,7 @@ class LinuxPadTest(unittest.TestCase):
         self.assertEqual(device_buttons(0x045e,0x028e)[2:4],(0x133,0x134))
         self.assertEqual(device_buttons(0x28de,0x11ff)[2:4],(0x133,0x134))
         self.assertEqual(device_buttons(0x054c,0x0ce6)[2:4],(0x134,0x133))
+        self.assertEqual(device_buttons(0x045e,0x0b00,True)[2:4],(0x134,0x133))
     def test_intentional_selection(self):
         self.assertFalse(intentional({"axes":[.1,.1,.2,.2],"buttons":[False]*17}))
         self.assertTrue(intentional({"axes":[.5,.5,0,0],"buttons":[False]*17}))

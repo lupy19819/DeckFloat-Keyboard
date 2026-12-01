@@ -6,7 +6,7 @@ const installed = [];
 const updates = [];
 let runtimeStatus = "missing";
 let updateStatus = "available";
-const version = "0.1.35-m1-rc.34", sha256 = "a".repeat(64);
+const version = "0.1.36-m1-rc.35", sha256 = "a".repeat(64);
 const nativeCalls = [], nativeListeners = new Map();
 let checkCount=0, prepareCount=0;
 let selected = {path: "/home/deck/Downloads/Rime.tar.gz", realpath: "/home/deck/Downloads/Rime.tar.gz"};
@@ -26,7 +26,7 @@ Object.assign(globalThis.window, {
         return selected;
       }, callable(method) {
         assert.ok(["export_diagnostics", "ime_open", "ime_cancel", "ime_action", "ime_close", "runtime_info", "runtime_install", "ime_purge_idle", "update_check", "update_prepare", "credential_begin", "credential_save", "credential_remove", "resource_info", "resource_check", "resource_start", "resource_remove"].includes(method));
-        if (method === "update_check") return async()=>{checkCount++;return {status:updateStatus,current:"0.1.34-m1-rc.33",version,sha256,notes:"测试更新",size:12345,preview:true}};
+        if (method === "update_check") return async()=>{checkCount++;return {status:updateStatus,current:"0.1.35-m1-rc.34",version,sha256,notes:"测试更新",size:12345,preview:true}};
         if (method === "update_prepare") return async()=>{prepareCount++;return {status:"ready",path:`/tmp/${sha256}.zip`,version,sha256}};
         if (method === "ime_purge_idle") return async () => ({status:"closed"});
         if (method === "runtime_info") return async () => ({status: runtimeStatus, start: "/home/deck", directory: "/data/t9-runtime"});

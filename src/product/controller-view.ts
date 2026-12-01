@@ -130,7 +130,8 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     if(editing||doc.hidden||!doc.hasFocus()||!active()){suspend();setStatus("等待输入会话");render();return;}
     linux.active(true);
     const raw=linux.take();
-    if(raw.ready!==linuxOwner||raw.ready&&raw.reset){resetPhysical();linuxOwner=raw.ready;}
+    if(raw.ready!==linuxOwner||raw.ready&&raw.reset){resetPhysical();source.reset();linuxOwner=raw.ready;}
+    if(raw.ready)source.reset();
     const sample=raw.ready?{frames:raw.frames,status:"linux"}:source.poll();
     if(raw.ready&&!raw.frames.length)return;
     inputReady=sample.frames.length>0;

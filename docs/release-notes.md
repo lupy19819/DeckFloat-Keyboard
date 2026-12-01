@@ -1,8 +1,13 @@
+## RC34 · Linux controller input test
+
+- Added a read-only, non-root evdev controller adapter. Existing Steam and browser fallbacks remain available.
+- Move either stick once, release both sticks and all buttons, then type. If no input source becomes available, the native keyboard is restored after a bounded wait.
+- Preserved Chinese/English T9, exact input, numeric/symbol layouts and existing runtime resources. No system input configuration or Steam files are modified.
+- Corrected controller mapping and buffered event timestamps. This is a handheld test candidate, not hardware compatibility certification. Steam Frame native and HIDraw support are deferred.
+
 ## 中文
 
-- 手柄输入优先订阅 Steam 客户端状态，不再只依赖浏览器 Gamepad API；统一摇杆、按键映射，保留浏览器兼容路径。
-- 新增 Steam 状态输入、取消订阅及无浏览器手柄的模拟回归。SteamOS 实机状态格式、回调及游戏内事件接管尚待验证。
-
-## English
-
-- Prefer Steam client controller state events with browser Gamepad fallback. Added native-state regression and lifecycle tests. Real hardware verification remains outstanding.
+- 新增 Linux 只读手柄输入通道，无需 root、不修改 Steam 或 InputPlumber 配置。
+- 打开手柄九键后先拨动摇杆，再松开回中；检测不到可用输入时自动恢复原生键盘。
+- 保留现有中英文、数字、符号及词库资源，本版专注于 SteamOS 掌机体验测试。
+- 尚未验证 ROG 实机，不代表 Steam Deck、联想或 Frame 已完成适配。
