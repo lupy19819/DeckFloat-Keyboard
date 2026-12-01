@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const current=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8")).version;
 
 const connected = [];
 const pickerCalls = [];
@@ -6,7 +8,7 @@ const installed = [];
 const updates = [];
 let runtimeStatus = "missing";
 let updateStatus = "available";
-const version = "0.1.36-m1-rc.35", sha256 = "a".repeat(64);
+const version = current.replace(/^(\d+)\.(\d+)\.(\d+)-m(\d+)-rc\.(\d+)$/,(_,a,b,c,m,n)=>`${a}.${b}.${Number(c)+1}-m${m}-rc.${Number(n)+1}`), sha256 = "a".repeat(64);
 const nativeCalls = [], nativeListeners = new Map();
 let checkCount=0, prepareCount=0;
 let selected = {path: "/home/deck/Downloads/Rime.tar.gz", realpath: "/home/deck/Downloads/Rime.tar.gz"};
@@ -25,8 +27,8 @@ Object.assign(globalThis.window, {
         if (!selected) throw new Error("cancelled");
         return selected;
       }, callable(method) {
-        assert.ok(["export_diagnostics", "ime_open", "ime_cancel", "ime_action", "ime_close", "runtime_info", "runtime_install", "ime_purge_idle", "update_check", "update_prepare", "credential_begin", "credential_save", "credential_remove", "resource_info", "resource_check", "resource_start", "resource_remove"].includes(method));
-        if (method === "update_check") return async()=>{checkCount++;return {status:updateStatus,current:"0.1.35-m1-rc.34",version,sha256,notes:"测试更新",size:12345,preview:true}};
+        assert.ok(["export_diagnostics", "ime_open", "ime_cancel", "ime_action", "ime_close", "runtime_info", "runtime_install", "ime_purge_idle", "update_check", "update_prepare", "credential_begin", "credential_save", "credential_remove", "resource_info", "resource_check", "resource_start", "resource_remove","pad_start","pad_poll","pad_close"].includes(method));
+        if (method === "update_check") return async()=>{checkCount++;return {status:updateStatus,current,version,sha256,notes:"测试更新",size:12345,preview:true}};
         if (method === "update_prepare") return async()=>{prepareCount++;return {status:"ready",path:`/tmp/${sha256}.zip`,version,sha256}};
         if (method === "ime_purge_idle") return async () => ({status:"closed"});
         if (method === "runtime_info") return async () => ({status: runtimeStatus, start: "/home/deck", directory: "/data/t9-runtime"});
@@ -84,7 +86,7 @@ await install();
 assert.equal(pickerCalls.length, 3);
 assert.ok(updates.includes("语言包文件不完整，现有目录已保留 · /data/t9-runtime"));
 const render=()=>plugin.content.type();
-assert.match(JSON.stringify(render()),/0\.1\.34-m1-rc\.33/);
+assert.ok(JSON.stringify(render()).includes(current));
 const button = label => find(render(),label)?.props.onClick;
 const checkButton=button("检查更新");
 assert.equal(typeof checkButton,"function");
