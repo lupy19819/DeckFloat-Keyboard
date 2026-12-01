@@ -52,3 +52,28 @@ test("malformed native stream falls back to a single browser controller and stay
   cb([{}]);assert.equal(source.poll().status,"multiple");
   abort.abort();assert.equal(unregistered,1);
 });
+
+test("keyboard CEF window is preferred; silent subscription fails over without replay",()=>{
+  let clock=0,localCb:(changes:unknown)=>void=()=>{},hostCb:(changes:unknown)=>void=()=>{},localClosed=0,hostClosed=0,hostOpened=0;
+  const local={RegisterForControllerStateChanges(cb:(changes:unknown)=>void){localCb=cb;return {unregister(){localClosed++;}};}};
+  const host={RegisterForControllerStateChanges(cb:(changes:unknown)=>void){hostOpened++;hostCb=cb;return {unregister(){hostClosed++;}};}};
+  const win={performance:{now:()=>clock},navigator:{getGamepads:()=>[]},SteamClient:{Input:local}} as unknown as Window;
+  const abort=new AbortController(),source=controllerSource(win,abort.signal,host);
+  const neutral={unControllerIndex:0,ulButtons:0,sLeftStickX:0,sLeftStickY:0,sRightStickX:0,sRightStickY:0};
+  assert.equal(hostOpened,0);assert.equal(source.poll().status,"waiting");
+  clock=1201;assert.equal(source.poll().status,"waiting");
+  assert.equal(localClosed,1);assert.equal(hostOpened,1);
+  localCb([{...neutral,ulButtons:128}]);assert.equal(source.poll().frames.length,0);
+  hostCb([neutral]);assert.equal(source.poll().status,"steam");
+  assert.equal(source.poll().frames[0]?.buttons[0],false);
+  abort.abort();assert.equal(hostClosed,1);
+});
+test("local subscription failure uses host; identical input objects register once",()=>{
+  let opens=0,closes=0,cb:(changes:unknown)=>void=()=>{};
+  const host={RegisterForControllerStateChanges(callback:(changes:unknown)=>void){opens++;cb=callback;return {unregister(){closes++;}};}};
+  const win={performance:{now:()=>0},navigator:{getGamepads:()=>[]},SteamClient:{Input:{RegisterForControllerStateChanges(){throw Error("unavailable");}}}} as unknown as Window;
+  const a=new AbortController(),source=controllerSource(win,a.signal,host);
+  assert.equal(opens,1);cb([{unControllerIndex:0,ulButtons:0,sLeftStickX:0,sLeftStickY:0,sRightStickX:0,sRightStickY:0}]);assert.equal(source.poll().status,"steam");a.abort();
+  (win as unknown as {SteamClient:{Input:unknown}}).SteamClient.Input=host;
+  const b=new AbortController();controllerSource(win,b.signal,host);assert.equal(opens,2);b.abort();assert.equal(closes,2);
+});
