@@ -95,3 +95,55 @@ test("missing, nonstandard and failed registration are distinct",()=>{
   assert.equal(source.poll().status,"registrationFailed");
   pads=[{connected:true,mapping:""}];assert.equal(source.poll().status,"unmapped");a.abort();
 });
+
+import {resolveSingleStickIntent,candidateMove,gridMove,canConfirmCandidate} from "../src/product/single-stick-core.ts";
+import type {IntentContext,NavDirection} from "../src/product/single-stick-core.ts";
+const one=(patch:Partial<IntentContext>={}):IntentContext=>({surface:"text",composing:false,english:false,busy:false,waiting:false,canContinueCode:false,spellFocused:false,...patch});
+test("single-stick A accepts, B deletes in typing surfaces but returns in overlays",()=>{
+  assert.equal(resolveSingleStickIntent("A",one({composing:true})),"confirm");
+  assert.equal(resolveSingleStickIntent("A",one()),"none");
+  for(const surface of ["digits","symbols","alphabet","refine"] as const){
+    assert.equal(resolveSingleStickIntent("A",one({surface})),"confirm");
+    assert.equal(resolveSingleStickIntent("B",one({surface})),"backspace");
+    assert.equal(resolveSingleStickIntent("Y",one({surface})),"return");
+  }
+  for(const surface of ["expanded","menu"] as const){
+    assert.equal(resolveSingleStickIntent("B",one({surface})),"return");
+    assert.equal(resolveSingleStickIntent("RT",one({surface})),"none");
+  }
+});
+test("single-stick refuses hidden send, language change and numeric panel during composition",()=>{
+  for(const key of ["RT","X","Y"] as const)assert.equal(resolveSingleStickIntent(key,one({composing:true})),"none");
+  assert.equal(resolveSingleStickIntent("Y",one({composing:true,english:true})),"refine");
+  assert.equal(resolveSingleStickIntent("RB",one({composing:true})),"confirmSpace");
+  assert.equal(resolveSingleStickIntent("RB",one({composing:true,spellFocused:true})),"none");
+  assert.equal(resolveSingleStickIntent("RT",one()),"enter");
+  assert.equal(resolveSingleStickIntent("RB",one()),"space");
+});
+test("single-stick busy only allows independent encoding; waiting supports retry or cancel",()=>{
+  assert.equal(resolveSingleStickIntent("A",one({busy:true,composing:true})),"none");
+  assert.equal(resolveSingleStickIntent("LT",one({busy:true,canContinueCode:true})),"code");
+  assert.equal(resolveSingleStickIntent("LT",one({busy:true,canContinueCode:true,surface:"digits"})),"none");
+  assert.equal(resolveSingleStickIntent("RT",one({waiting:true})),"none");
+  assert.equal(resolveSingleStickIntent("A",one({waiting:true})),"retry");
+});
+test("candidate navigation reaches all engine-local ranks and page boundaries",()=>{
+  let index=0;
+  for(let i=1;i<16;i++){const step=candidateMove(index,16,0,false,1);assert.deepEqual(step,{index:i});index=step.index;}
+  assert.deepEqual(candidateMove(15,16,0,false,1),{index:0,command:"next"});
+  assert.deepEqual(candidateMove(0,3,1,true,-1),{index:0,command:"prev",tail:true});
+  assert.deepEqual(candidateMove(2,3,1,true,1),{index:2});
+  assert.deepEqual(candidateMove(0,0,0,true,1),{index:0});
+});
+test("all digits, letters and partial rows reachable by ordinary dpad navigation",()=>{
+  for(const [count,cols] of [[10,3],[12,3],[26,10],[16,4],[1,4]]){
+    const seen=new Set([0]),queue=[0];
+    while(queue.length){const i=queue.shift()!;for(const dir of ["left","right","up","down"] as NavDirection[]){const n=gridMove(i,count,cols,dir);assert.ok(n>=0&&n<count);if(!seen.has(n)){seen.add(n);queue.push(n);}}}
+    assert.equal(seen.size,count);
+  }
+});
+test("stale candidate rank, page, label, generation or recipient cannot commit",()=>{
+  const ticket={recipient:1,generation:3,page:0,index:1,label:"你好"};
+  assert.equal(canConfirmCandidate(ticket,{...ticket}),true);
+  for(const patch of [{recipient:2},{generation:4},{page:1},{index:2},{label:"您好"}])assert.equal(canConfirmCandidate(ticket,{...ticket,...patch}),false);
+});
