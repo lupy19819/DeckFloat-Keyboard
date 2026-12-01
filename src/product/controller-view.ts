@@ -84,7 +84,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     if(context.preedit)return indexed("中文候选",context.candidates,bank,(w,i)=>({label:w,kind:"command",value:"select "+i}));
     return menu("常用符号",pages()[symbolPage].map(literal));
   }
-  let machine:State={armed:false,buttons:[],action:null},selected:string|undefined,raf=0,signature="";
+  let machine:State={armed:false,buttons:[],action:null},selected:string|undefined,raf=0,signature="",inputEpoch=0;
   function render(){
     const visible=locked??currentMenu();
     const next=JSON.stringify([visible.key,context.preedit,context.page,l,r,feedback,waiting,busy,editing,language,numeric,upper,seq,symbolPage,blockedRight,exactOnly]);
@@ -104,7 +104,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
   function setStatus(value:string){value=tr(value);if(status.textContent!==value)status.textContent=value;}
   function unlock(){locked=undefined;blockedRight=r!==4;}
   function resetPhysical(){machine={armed:false,buttons:[],action:null};l=r=4;selected=undefined;digitBurst=directBurst=false;hint="";modeStart=undefined;locked=undefined;blockedRight=false;suppressLeft=undefined;centerExact=false;}
-  function resetLocal(){seq="";englishBank=0;symbolPage=0;spelling=false;spellBank=0;bank=0;tailPage=undefined;resetPhysical();render();}
+  function resetLocal(){seq="";englishBank=0;symbolPage=0;spelling=false;spellBank=0;bank=0;tailPage=undefined;suspend();render();}
   function changeMode(elapsed:number){
     if(composing()||busy){hint="请先选词或清空";return;}
     const next=modeAfter(language,numeric,elapsed);
@@ -119,7 +119,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     else if(entry.kind==="letter"||entry.kind==="literal")queueLiteral(entry.value);
     centerExact=false;
   }
-  const suspend=()=>{source.reset();resetPhysical();};
+  const suspend=()=>{inputEpoch++;source.reset();resetPhysical();};
   win.addEventListener("blur",suspend,{signal});doc.addEventListener("visibilitychange",suspend,{signal});
   function tick(){
     if(signal.aborted)return;raf=win.requestAnimationFrame(tick);
@@ -130,7 +130,9 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
       setStatus(sample.status==="waiting"?"等待 Steam 手柄状态，请松开按键":sample.status==="invalid"?"Steam 手柄状态异常，请松开按键":sample.status==="multiple"?"检测到多个手柄，请使用触屏九键":"未检测到标准手柄，请按键唤醒或返回触屏九键");
       render();return;
     }
-    for(const pad of sample.frames){if(signal.aborted||!active())break;processFrame(pad,sample.status);}
+    // A recipient change can occur inside active() or processFrame(). Do not replay an old batch into the new field.
+    const epoch=inputEpoch;
+    for(const pad of sample.frames){if(signal.aborted||editing||doc.hidden||!doc.hasFocus()||!active()||epoch!==inputEpoch)break;processFrame(pad,sample.status);}
   }
   function processFrame(pad:PadFrame,sourceName:string){
     if(selected!==pad.id){resetPhysical();selected=pad.id;}
@@ -207,5 +209,5 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     if(!p)tailPage=undefined;
     if(waiting!==w)unlock();
     pending=p;busy=p>0;if(!busy)digitBurst=directBurst=false;feedback=n;waiting=w;render();
-  },setEditing(v:boolean){editing=v;resetPhysical();render();}};
+  },setEditing(v:boolean){if(editing!==v){editing=v;suspend();}render();}};
 }
