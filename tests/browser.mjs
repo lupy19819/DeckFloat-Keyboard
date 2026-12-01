@@ -426,6 +426,18 @@ try {
       await custom.getByRole("button", { name: "你", exact: true }).tap();
       await page.waitForFunction(() => document.querySelector("#target").value === "你");
       await custom.getByRole("button", { name: "EN", exact: true }).tap();
+      assert.equal(await custom.locator(".df-keys").getAttribute("data-english-layout"),"t9");
+      await custom.getByRole("button",{name:"4 GHI",exact:true}).tap();
+      await custom.getByRole("button",{name:"3 DEF",exact:true}).tap();
+      await custom.getByRole("button",{name:"hello",exact:true}).waitFor();
+      await custom.getByRole("button",{name:"help",exact:true}).waitFor();
+      await custom.getByRole("button",{name:"英文全键盘"}).tap(); // cannot discard a composition
+      assert.equal(await custom.locator(".df-keys").getAttribute("data-english-layout"),"t9");
+      await custom.getByRole("button",{name:"展开候选"}).tap();
+      await custom.locator(".df-expanded").getByRole("button",{name:"hello",exact:true}).tap();
+      await page.waitForFunction(()=>document.querySelector("#target").value==="你hello");
+      await target.evaluate(el=>{el.value="你";});
+      await custom.getByRole("button",{name:"英文全键盘"}).tap();
       await custom.getByRole("button", { name: "q", exact: true }).tap();
       await page.waitForFunction(() => document.querySelector("#target").value === "你q");
       await custom.getByRole("button", { name: "123", exact: true }).tap();
@@ -539,6 +551,7 @@ try {
         ["EN", "abcdefghijklmnopqrstuvwxyz"],
       ]) {
         await custom.getByRole("button", { name: mode, exact: true }).tap();
+        if(mode==="EN"&&await custom.getByRole("button",{name:"英文全键盘"}).count())await custom.getByRole("button",{name:"英文全键盘"}).tap();
         const value = await target.inputValue();
         for (const character of text) await tap(character);
         await page.waitForFunction(expected => document.querySelector("#target").value === expected, value + text);

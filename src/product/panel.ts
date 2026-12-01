@@ -105,8 +105,9 @@ const styles = `
 .df-digit span { font-size:15px; font-weight:600; line-height:1.15; }
 .df-keys .df-utility { background:rgba(52,60,71,var(--df-key-alpha,1)); }
 .df-keys .df-enter { background:#3c748a; font-size:19px; }
-.df-keys[data-language=EN] { grid-template-columns:repeat(20,minmax(0,1fr)); grid-template-rows:repeat(3,minmax(0,1fr)); column-gap:2px; }
+.df-keys[data-language=EN][data-english-layout=qwerty] { grid-template-columns:repeat(20,minmax(0,1fr)); grid-template-rows:repeat(3,minmax(0,1fr)); column-gap:2px; }
 .df-keys[data-language=EN] button { font-size:14px; }
+.df-candidates .df-english-toggle {flex:none;min-width:38px;font-size:12px;background:rgba(53,59,69,var(--df-key-alpha,1));}
 .df-keys[data-language="123"] { grid-template-columns:repeat(7,minmax(0,1fr)); }
 .df-keys[data-language="符"] { grid-template-columns:repeat(6,minmax(0,1fr)); }
 .df-footer { display:grid; grid-template-columns:46px 52px minmax(0,1fr) 46px; gap:4px; height:38px; flex:none; }
@@ -192,7 +193,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
     if (shared.clearComposition) return;
     shared.generation++;
     shared.clearComposition = true;
-    shared.pendingText="";shared.notice="";
+    shared.pendingText="";shared.notice="";shared.mode={...shared.mode,englishSequence:"",englishPage:0};
     trace("compositionReset", reason);
     shared.notify?.();
   }
@@ -284,7 +285,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       let checkQueued = false;
       recheck = () => {
         keyUI.stopRepeat();
-        if (target.sensitive()) { shared.pendingText=""; resetComposition(1); }
+        if (target.sensitive()) { shared.pendingText=""; keyUI.resetEnglish(); resetComposition(1); }
         const next=target.read();
         if(experimental&&controllerTarget&&target.changed(controllerTarget)){controllerView?.resetLocal();controllerTarget=undefined;}
         if (!next || (activeTarget && !target.matches(activeTarget))) recipientEpoch++;
@@ -293,7 +294,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         checkQueued = true;
         win.setTimeout(() => {
           checkQueued = false;
-          if (!stopped && target.sensitive()) { shared.pendingText=""; resetComposition(1); }
+          if (!stopped && target.sensitive()) { shared.pendingText=""; keyUI.resetEnglish(); resetComposition(1); }
         }, 0);
       };
       async function runEngine(command: string) {
