@@ -16,9 +16,10 @@ export function direction(x:number,y:number,previous:number):number{
   }
   return current;
 }
-export function transition(old:State,frame:Frame,enabled:boolean):State{
+export function transition(old:State,frame:Frame,enabled:boolean,busy=false):State{
   const neutral=frame.left===4&&frame.right===4&&frame.buttons.every(b=>!b);
   if(!enabled)return {armed:false,buttons:frame.buttons.slice(),action:null};
+  if(busy)return {armed:old.armed,buttons:frame.buttons.slice(),action:null};
   if(!old.armed)return {armed:neutral,buttons:frame.buttons.slice(),action:null};
   const pressed=frame.buttons.map((b,i)=>b&&!old.buttons[i]);
   const count=pressed.filter(Boolean).length;

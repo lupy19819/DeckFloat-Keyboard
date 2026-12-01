@@ -51,9 +51,9 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     if(selected!==pad.index){reset();selected=pad.index;}
     l=direction(pad.axes[0],pad.axes[1],l);r=direction(pad.axes[2],pad.axes[3],r);
     const buttons=Array.from(pad.buttons,b=>b.pressed||b.value>=0.65);
-    // Disarm while the engine is working; no deferred or stale candidate selection.
-    machine=transition(machine,{left:l,right:r,buttons},!busy);
-    status.textContent=machine.armed?"手柄已就绪":"请松开按键并让摇杆回中";
+    // Consume busy-frame presses without replay; preserve direction for rapid repeated codes.
+    machine=transition(machine,{left:l,right:r,buttons},true,busy);
+    status.textContent=busy?"正在更新候选":machine.armed?"手柄已就绪":"请松开按键并让摇杆回中";
     const action=machine.action;
     if(action==="digit"&&!waiting)choose(["",String(l+1),true]);
     else if(action==="candidate"&&waiting&&r===4)choose(["","retry",true]);
