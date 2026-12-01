@@ -6,8 +6,8 @@ export type Physical="A"|"B"|"X"|"Y"|"LB"|"RB"|"LT"|"RT";
 export type Intent="confirm"|"backspace"|"return"|"space"|"confirmSpace"|"enter"|"code"|"language"|"panel"|"refine"|"menu"|"retry"|"none";
 export type IntentContext={surface:Surface;composing:boolean;english:boolean;busy:boolean;waiting:boolean;canContinueCode:boolean;spellFocused:boolean};
 export function resolveSingleStickIntent(button:Physical,c:IntentContext):Intent{
+  if(c.busy)return button==="LT"&&c.surface==="text"&&c.canContinueCode&&!c.waiting?"code":"none";
   if(c.waiting)return button==="A"?"retry":button==="B"?"backspace":"none";
-  if(c.busy)return button==="LT"&&c.surface==="text"&&c.canContinueCode?"code":"none";
   if(c.surface==="menu"||c.surface==="expanded"){
     return button==="A"?"confirm":button==="B"?"return":"none";
   }

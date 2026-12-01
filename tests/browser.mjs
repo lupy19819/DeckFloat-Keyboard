@@ -106,12 +106,12 @@ try {
     const press=async(index,axes=[0,0,0,0])=>page.evaluate(async({index,axes})=>{window.pad.axes=axes;window.pad.buttons[index]={pressed:true,value:1};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));window.pad.buttons[index]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},{index,axes});
     await press(6,[-1,0,0,0]);await press(6,[1,-1,0,0]);
     await view.getByText("hello",{exact:true}).waitFor();
-    await press(7);await page.waitForFunction(()=>document.querySelector("#target").value==="he");
+    await press(0);await page.waitForFunction(()=>document.querySelector("#target").value==="he");
     await view.getByText("Controller ready",{exact:true}).waitFor();
-    await press(15);
-    await press(7,[0,0,-1,0]);await page.waitForFunction(()=>document.querySelector("#target").value==="hej");
+    await press(2);await view.locator('[data-df-literal="alphabet"]').waitFor();
+    await press(0);await page.waitForFunction(()=>document.querySelector("#target").value==="heq");
     await view.getByText("Controller ready",{exact:true}).waitFor();
-    await press(6,[-1,0,0,0]);assert.equal(await view.getByText("English candidates",{exact:true}).count(),0);
+    await press(2);await view.locator('[data-df-surface="text"]').waitFor();
     assert.ok(!/[\u4e00-\u9fff]/.test(await view.innerText()));
     await page.close();
     console.log("PASS English controller profile: no Rime, English-only UI and T9/ABC");
@@ -137,9 +137,9 @@ try {
       window.sessionPad(masks.map(mask=>({unControllerIndex:0,ulButtons:mask,sLeftStickX:0,sLeftStickY:0,sRightStickX:0,sRightStickY:0})));
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     },masks);
-    await send([0,1,0,1,0]);
+    await send([0,4,0,4,0]);
     assert.equal(await page.evaluate(()=>window.sessionCommits.length),1);
-    await send([0,1,0]);
+    await send([0,4,0]);
     assert.equal(await page.evaluate(()=>window.sessionCommits.length),2);
     await page.evaluate(()=>window.sessionAbort.abort());
     await page.close();
@@ -164,147 +164,91 @@ try {
     await state();await view.getByText("Steam 手柄已就绪",{exact:true}).waitFor();
     await state(2,[32767,0,0,0]);await state();
     await view.getByText("你",{exact:true}).waitFor();
-    await state(1);await state();
+    await state(0x80);await state();
     await page.waitForFunction(()=>document.querySelector("#target").value==="你");
-    await state(1,[0,0,32767,0]);await state();
-    await page.waitForFunction(()=>document.querySelector("#target").value==="你/");
-    await state(0x40);await page.locator(".df-keys").waitFor();
+    await state(4);await state();
+    await page.waitForFunction(()=>document.querySelector("#target").value==="你 ");
+    await view.getByRole("button",{name:"触屏九键",exact:true}).click();await page.locator(".df-keys").waitFor();
     assert.equal(await page.evaluate(()=>window.nativePadUnregistered),1);
     await page.close();
     console.log("PASS native Steam state input without browser Gamepad API");
   }
-  // Controller integration: real panel coordinator, simulated Gamepad API and Rime fixture.
+  // Revised single-stick UX through the actual panel/IME coordinator.
   {
     const page=await browser.newPage({viewport:{width:1280,height:800}});
-    const errors=[];page.on("pageerror",e=>errors.push(e.message));
-    await loadFixture(page);
+    const errors=[];page.on("pageerror",e=>errors.push(e.message));await loadFixture(page);
     await page.evaluate(()=>{
-      window.pad={index:0,connected:true,mapping:"standard",axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
+      window.pad={index:0,id:"test",connected:true,mapping:"standard",axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
       Object.defineProperty(navigator,"getGamepads",{configurable:true,value:()=>[window.pad]});
       window.product({layout:"t9",interaction:"controller"});window.openKeyboard();
     });
-    const view=page.locator(".df-t9").filter({hasText:"返回触屏九键（X）"});
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    const leftGrid=view.locator('[data-controller-side="left"]'),rightGrid=view.locator('[data-controller-side="right"]');
-    assert.equal(await leftGrid.locator('[data-df-selected="true"]').count(),1);
-    assert.equal(await rightGrid.locator('[data-df-selected="true"]').count(),1);
-    assert.equal(await leftGrid.locator('[data-df-primary="true"]').count(),1);
-    assert.equal(await view.locator('[data-df-controller-help] > span').count(),8);
-    async function press(index,axes=[0,0,0,0]){
-      await page.evaluate(async ({index,axes})=>{window.pad.axes=axes;window.pad.buttons[index]={pressed:true,value:1};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));window.pad.buttons[index]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},{index,axes});
-    }
-    await press(6,[1,0,0,0]);
-    await page.waitForFunction(()=>window.imeCommands.some(([,cmd])=>cmd==="6"));
-    await view.getByText("你",{exact:true}).waitFor();
-    await press(7);
-    await page.waitForFunction(()=>window.calls.some(([v])=>v==="你"));
-    assert.equal(await page.locator("#target").inputValue(),"你");
+    const view=page.getByLabel("DeckFloat 九键"),surface=()=>view.locator("[data-df-controller]").getAttribute("data-df-surface");
+    const ready=()=>view.getByText("手柄已就绪",{exact:true}).waitFor();
+    const press=async(index,axes=[0,0,0,0])=>page.evaluate(async({index,axes})=>{window.pad.axes=axes;window.pad.buttons[index]={pressed:true,value:1};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));window.pad.buttons[index]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},{index,axes});
+    const target=()=>page.locator("#target").inputValue();
+    await ready();
+    await press(6,[1,0,0,0]);await view.getByText("你",{exact:true}).waitFor();await ready();
+    await press(0);await page.waitForFunction(()=>document.querySelector("#target").value==="你");await ready();
     await page.evaluate(()=>{window.denseFixture=true;});
-    await press(6,[1,0,0,0]);
-    await view.getByText("腻",{exact:true}).waitFor();
-    await press(13);
-    await view.getByText("睨",{exact:true}).waitFor();
-    assert.equal(await page.evaluate(()=>window.imeCommands.filter(([,cmd])=>cmd==="next").length),0);
-    await press(7,[0,0,-1,1]);
-    await page.waitForFunction(()=>window.imeCommands.some(([,cmd])=>cmd==="select 15"));
-    await page.waitForFunction(()=>window.calls.some(([v])=>v==="睨"));
-    assert.equal(await page.locator("#target").inputValue(),"你睨");
-    // Burst: delay first code RPC, press two more LT strokes, reject a stale RT.
-    await page.evaluate(()=>{window.denseFixture=false;window.deferDigit=true;window.imeCommands=[];});
-    await press(6,[1,0,0,0]);
-    await page.waitForFunction(()=>typeof window.resumeDigit==="function");
-    await press(6,[-1,0,0,0]);await press(6,[-1,0,0,0]);await press(7);
+    await press(6,[1,0,0,0]);await ready();
+    for(let i=0;i<4;i++)await press(15);
+    await press(0);assert.equal(await surface(),"expanded");
+    await press(13);await press(13);await press(13);
+    await view.locator('[data-df-kind="word"][data-df-selected="true"]').getByText("睨",{exact:true}).waitFor();
+    await press(0);await page.waitForFunction(()=>document.querySelector("#target").value==="你睨");await ready();
+    // Selected non-first Chinese candidate plus space, not silent default-first.
+    await press(6,[1,0,0,0]);await ready();await press(15);await press(5);
+    await page.waitForFunction(()=>document.querySelector("#target").value==="你睨泥 ");await ready();
+    // Reverse across actual engine-page boundary; B only closes expanded list.
+    await press(6,[1,0,0,0]);await ready();
+    for(let i=0;i<4;i++)await press(15);await press(0);
+    for(let i=0;i<4;i++){await press(13);await ready();}
+    await press(14);await ready();
+    await view.locator('[data-df-kind="word"][data-df-selected="true"]').getByText("睨",{exact:true}).waitFor();
+    const before=await target();await press(1);assert.equal(await surface(),"text");assert.equal(await target(),before);
+    await press(1);await ready();assert.equal(await target(),before);
+    // Symbols, 0 and consecutive digits through normal D-pad + A.
+    await page.evaluate(()=>{window.denseFixture=false;});
+    await press(3);assert.equal(await surface(),"digits");
+    await press(13);await press(13);await press(13);await press(15);
+    await view.locator('[data-df-kind="literal"][data-df-selected="true"]').getByText("0",{exact:true}).waitFor();
+    await press(0);await ready();await press(0);await ready();assert.equal(await target(),before+"00");
+    await press(1);await ready();assert.equal(await target(),before+"0");assert.equal(await surface(),"digits");
+    await press(3);assert.equal(await surface(),"text");
+    // English prediction, refinement, and atomic word+space.
+    await press(2);await press(6,[-1,0,0,0]);await press(6,[1,-1,0,0]);
+    await view.getByText("he",{exact:true}).waitFor();await press(5);await ready();
+    assert.equal(await target(),before+"0he ");
+    await press(6,[-1,0,0,0]);await press(6,[1,0,0,0]);await press(3);assert.equal(await surface(),"refine");
+    // qwertyuiop / asdfghjklz / xcvbnm; m at index 25.
+    await press(13);await press(13);for(let i=0;i<5;i++)await press(15);
+    await view.locator('[data-df-kind="literal"][data-df-selected="true"]').getByText("m",{exact:true}).waitFor();
+    await press(0);await press(3);await press(6,[1,-1,0,0]);
+    await view.getByText("home",{exact:true}).waitFor();await press(0);await ready();
+    assert.equal(await target(),before+"0he home");
+    await press(2);
+    // Busy code burst keeps LT strokes, drops stale A, and cannot send Enter.
+    await page.evaluate(()=>{window.deferDigit=true;window.imeCommands=[];window.resumeDigit=undefined;});
+    await press(6,[1,0,0,0]);await page.waitForFunction(()=>typeof window.resumeDigit==="function");
+    await press(6,[-1,0,0,0]);await press(6,[-1,0,0,0]);await press(0);await press(7);
     await page.evaluate(()=>{window.deferDigit=false;window.resumeDigit();});
-    await page.waitForFunction(()=>window.imeCommands.length===3);
+    await page.waitForFunction(()=>window.imeCommands.length===3);await ready();
     assert.deepEqual(await page.evaluate(()=>window.imeCommands.map(([,cmd])=>cmd)),["6","4","4"]);
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(14);
-    await view.getByText("ni",{exact:true}).waitFor();
-    await press(7);
-    await page.waitForFunction(()=>window.imeCommands.some(([,cmd])=>cmd.startsWith("spell ")));
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    // Chinese idle: direct slash, without entering a symbol mode.
-    await press(7,[0,0,1,0]);await page.waitForFunction(()=>window.calls.some(([v])=>v==="/"));
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(15); // English short
-    await press(7,[0,0,-1,0]);await page.waitForFunction(()=>window.calls.some(([v])=>v==="j"));
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    async function axes(value){await page.evaluate(async axes=>{window.pad.axes=axes;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},value);}
-    await axes([0,0,0,0]);
-    await axes([-1,1,0,0]);
-    await axes([-1,1,1,0]);
-    await axes([0,0,1,0]); // left release must not replace captured R
-    await press(7,[0,0,1,0]);await page.waitForFunction(()=>window.calls.some(([v])=>v==="r"));
-    await axes([0,0,0,0]);
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(6,[-1,0,0,0]);await press(6,[1,-1,0,0]);
-    await view.getByText("he",{exact:true}).waitFor();
-    await view.getByText("hello",{exact:true}).waitFor();
-    await view.getByText("help",{exact:true}).waitFor();
-    await press(10);await view.locator('[data-controller-side="right"]').getByText("j",{exact:true}).waitFor();
-    assert.match(await view.locator("[data-df-candidate-preview]").textContent(),/首选 · he/);
-    assert.equal(await rightGrid.locator('[data-df-available="true"]').count(),3);
-    assert.equal(await rightGrid.locator('[data-df-selected="true"]').count(),0);
-    await press(10);await view.getByText("he",{exact:true}).waitFor();
-    await press(0);await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await page.waitForFunction(()=>window.calls.some(([v])=>v==="he"));
-    // A 420 ms D-pad right hold enters numeric overlay; 0 is right center.
-    async function longMode(){
-      await page.evaluate(async()=>{window.pad.axes=[0,0,0,0];window.pad.buttons[15]={pressed:true,value:1};await new Promise(r=>setTimeout(r,460));window.pad.buttons[15]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
-    }
-    await longMode();await view.locator('[data-controller-side="right"]').getByText("0",{exact:true}).waitFor();
-    await press(6);await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(7);await page.waitForFunction(()=>window.calls.some(([v])=>v==="0"));
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    // Numeric independent hands: holding right on "." must survive a left digit.
-    await axes([0,0,1,0]);
-    const numericStart=await page.locator("#target").inputValue();
-    await press(6,[0,0,1,0]);
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(7,[0,0,1,0]);
-    await page.waitForFunction(start=>document.querySelector("#target").value===start+"5.",numericStart,{timeout:3000});
-    // Keep right deflected for repeat; left hand may enter another digit.
-    await press(7,[0,0,1,0]);await press(6,[1,0,1,0]);await press(7,[1,0,1,0]);
-    await page.waitForFunction(start=>document.querySelector("#target").value===start+"5..6.",numericStart,{timeout:3000});
-    await axes([0,0,0,0]);
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(13);
-    const symbolCells=view.locator('[data-controller-side="right"] > div');
-    const alternatePage=await symbolCells.allTextContents();
-    assert.equal(alternatePage[4],"0");
-    await press(6,[0,-1,0,0]);await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    assert.deepEqual(await symbolCells.allTextContents(),alternatePage);
-    await press(7);await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await longMode();await view.locator('[data-controller-side="left"]').getByText("JKL",{exact:true}).waitFor();
-    // Mixed English sequence 46m3, where the exact m is constrained but not submitted.
-    await press(6,[-1,0,0,0]);await press(6,[1,0,0,0]);
-    await axes([0,0,0,0]);await axes([1,0,0,0]);await press(7,[1,0,-1,0]);
-    await axes([0,0,0,0]);await press(6,[1,-1,0,0]);
-    await view.getByText("home",{exact:true}).waitFor();
-    assert.equal(await view.getByText("good",{exact:true}).count(),0);
-    await press(7);await page.waitForFunction(()=>window.calls.some(([v])=>v==="home"));
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(15); // back to Chinese
+    assert.equal(await target(),before+"0he home");
+    await press(13);await view.locator('[data-df-kind="spell"][data-df-selected="true"]').waitFor();
+    await press(0);await page.waitForFunction(()=>window.imeCommands.some(([,cmd])=>cmd.startsWith("spell ")));await ready();
+    // Focus migration must discard old queued strokes and leave new field untouched.
     await page.evaluate(()=>{window.imeCommands=[];window.deferDigit=true;window.resumeDigit=undefined;});
-    await press(6,[1,0,0,0]);
-    await page.waitForFunction(()=>typeof window.resumeDigit==="function");
-    await press(6,[-1,0,0,0]);
-    await page.locator("#another").focus();
+    await press(6,[1,0,0,0]);await page.waitForFunction(()=>typeof window.resumeDigit==="function");
+    await press(6,[-1,0,0,0]);await page.locator("#another").focus();
     await page.evaluate(()=>{window.deferDigit=false;window.resumeDigit();});
-    await view.getByText("请松开按键并让摇杆回中",{exact:true}).waitFor();
-    await axes([0,0,0,0]);
-    await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await page.evaluate(()=>{window.pad.axes=[0,0,0,0];});await ready();
     assert.deepEqual(await page.evaluate(()=>window.imeCommands.map(([,cmd])=>cmd)),["6"]);
     assert.equal(await page.locator("#another").inputValue(),"");
-    await press(2);
-    await page.locator(".df-keys").waitFor();
-    assert.equal(await view.count(),0);
-    await page.evaluate(()=>window.product({layout:"native",interaction:"touch"}));
-    await page.locator("[data-df-native]").waitFor();
-    await page.evaluate(()=>window.probes.stop());
-    assert.deepEqual(errors,[]);
-    await page.close();
-    console.log("PASS controller mode: axis + LT / RT / text target / touch and native switching");
+    await view.getByRole("button",{name:"触屏九键",exact:true}).click();await page.locator(".df-keys").waitFor();
+    await page.evaluate(()=>window.product({layout:"native",interaction:"touch"}));await page.locator("[data-df-native]").waitFor();
+    await page.evaluate(()=>window.probes.stop());assert.deepEqual(errors,[]);await page.close();
+    console.log("PASS single-stick controller: ordered candidates, digits, refinement, busy and session safety");
   }
   for (const [width, height] of [[1920, 1080], [1600, 900], [1280, 800]]) {
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });

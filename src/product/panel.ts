@@ -310,7 +310,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       }
       const chooseKey: Parameters<typeof keypad>[1] = ([, value, action], held) => {
         const snapshot = target.read();
-        const plansSubmit = !action || value === "space" || value === "enter" || value === "paste" || value.startsWith("select ");
+        const plansSubmit = !action || value === "space" || value === "enter" || value === "paste" || (value.startsWith("select ") || value.startsWith("select-space "));
         if (!shared.token || shared.pending >= 24 || stopped || !snapshot || (held && shared.pending)) {
           if (plansSubmit && !stopped) trace("productSubmit", snapshot ? 5 : 2);
           if (target.sensitive()) { shared.pendingText=""; resetComposition(1); }

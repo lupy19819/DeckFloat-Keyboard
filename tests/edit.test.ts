@@ -129,3 +129,19 @@ test("English symbol groups cover all 32 ASCII punctuation characters exactly on
   assert.deepEqual(f.commits,marks.map(ch=>[ch,false]));
   assert.deepEqual(f.commands,[]);
 });
+
+test("selected candidate plus space is atomic and never defaults to first",async()=>{
+  const f=fixture({...emptyContext,commit:"无对"});
+  await applyKey(composing,"select-space 1",true,f.io);
+  assert.deepEqual(f.commands,["select 1"]);assert.deepEqual(f.commits,[["无对 ",false]]);
+});
+test("partial selected candidate never inserts premature space",async()=>{
+  const f=fixture({...composing,commit:"组",preedit:"384"});
+  await applyKey(composing,"select-space 0",true,f.io);
+  assert.deepEqual(f.commits,[["组",false]]);
+});
+test("invalid selection and stale recipient cannot commit space",async()=>{
+  const f=fixture();await applyKey(composing,"select-space 99",true,f.io);assert.deepEqual(f.commands,[]);
+  f.io.action=async()=>{f.invalidate();return {status:"ready",context:{...emptyContext,commit:"组队"}}};
+  assert.equal(await applyKey(composing,"select-space 0",true,f.io),undefined);assert.deepEqual(f.commits,[]);
+});

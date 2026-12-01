@@ -40,6 +40,16 @@ export async function applyKey(context: Context, value: string, action: boolean,
   }
 
   const composing = Boolean(context.preedit);
+  // Single-stick RB commits the explicitly selected candidate plus one space.
+  // A partial conversion must not insert space ahead of unresolved preedit.
+  if (value.startsWith("select-space ")) {
+    const index=Number(value.slice(13));
+    if(!composing||!Number.isInteger(index)||index<0||index>=context.candidates.length)return finish(context,"请先选词");
+    const next=await request("select "+index);
+    if(!next)return;
+    if(next.commit&&!send(next.commit+(next.preedit?"":" ")))return;
+    return finish(next,next.preedit||!next.commit?"先完成拼音":"");
+  }
   if (value === "paste") {
     if (composing) return finish(context, "请先选词或重输，再粘贴");
     if (!io.current()) return;
