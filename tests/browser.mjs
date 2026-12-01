@@ -76,7 +76,7 @@ try {
       Object.defineProperty(navigator,"getGamepads",{configurable:true,value:()=>[window.pad]});
       window.product({layout:"t9",interaction:"controller"});window.openKeyboard();
     });
-    const view=page.locator(".df-t9").filter({hasText:"LT 编码"});
+    const view=page.locator(".df-t9").filter({hasText:"返回触屏九键（X）"});
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
     async function press(index,axes=[0,0,0,0]){
       await page.evaluate(async ({index,axes})=>{window.pad.axes=axes;window.pad.buttons[index]={pressed:true,value:1};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));window.pad.buttons[index]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},{index,axes});
@@ -124,8 +124,18 @@ try {
     await page.waitForFunction(()=>window.calls.some(([v])=>v==="/"));
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await press(7,[0,0,-1,-1]);
-    await page.waitForFunction(()=>window.calls.some(([v])=>v==="\\\\"));
+    await page.waitForFunction(()=>window.calls.some(([v])=>v==="\\"));
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await press(15); // back to Chinese
+    await page.evaluate(()=>{window.imeCommands=[];window.deferDigit=true;window.resumeDigit=undefined;});
+    await press(6,[1,0,0,0]);
+    await page.waitForFunction(()=>typeof window.resumeDigit==="function");
+    await press(6,[-1,0,0,0]);
+    await page.locator("#another").focus();
+    await page.evaluate(()=>{window.deferDigit=false;window.resumeDigit();});
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.imeCommands.map(([,cmd])=>cmd)),["6"]);
+    assert.equal(await page.locator("#another").inputValue(),"");
     await press(2);
     await page.locator(".df-keys").waitFor();
     assert.equal(await view.count(),0);

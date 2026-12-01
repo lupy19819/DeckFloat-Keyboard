@@ -275,6 +275,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         return { release, invalidate, handoff, appearance, syncBackdrop, setEditing };
       }
 
+      const experimental = product.settings.interaction === "controller";
       let activeTarget: ReturnType<typeof target.read>;
       let recipientEpoch=0;
       const auditCustom = () => scheduleAudit(shell, ".df-keys button:not(:disabled),.df-bar button,.df-footer button,.df-edges button,.df-tools button,.df-selection-footer button:not(:disabled),.df-candidates > button:not(:disabled)", 2);
@@ -284,6 +285,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         if (target.sensitive()) { shared.pendingText=""; resetComposition(1); }
         const next=target.read();
         if (!next || (activeTarget && !target.matches(activeTarget))) recipientEpoch++;
+        if(experimental&&activeTarget&&target.changed(activeTarget)){resetComposition(2);activeTarget=undefined;}
         if (checkQueued) return;
         checkQueued = true;
         win.setTimeout(() => {
@@ -296,7 +298,6 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         if (result.stopped) trace("rimeStop", 3);
         return result;
       }
-      const experimental = product.settings.interaction === "controller";
       const chooseKey: Parameters<typeof keypad>[1] = ([, value, action], held) => {
         const snapshot = target.read();
         const plansSubmit = !action || value === "space" || value === "enter" || value === "paste" || value.startsWith("select ");
@@ -306,7 +307,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           if (!snapshot && !stopped) status("等待当前输入框恢复焦点");
           return;
         }
-        if (activeTarget && !target.sameRecipient(activeTarget, snapshot)) recipientEpoch++;
+        if (activeTarget && !target.sameRecipient(activeTarget, snapshot)) {recipientEpoch++;if(experimental)resetComposition(2);}
         activeTarget = snapshot;
         const recipientTicket=recipientEpoch;
         status("九键可用 · 使用原生文字会话");

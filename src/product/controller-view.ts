@@ -50,15 +50,16 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     }
     fallback.disabled=busy||!!context.preedit||waiting;
   }
+  function setStatus(value:string){if(status.textContent!==value)status.textContent=value;}
   function reset(){machine={armed:false,buttons:[],action:null};l=r=4;selected=undefined;digitBurst=false;hint="";}
   win.addEventListener("blur",reset,{signal});doc.addEventListener("visibilitychange",reset,{signal});
   function tick(){
     if(signal.aborted)return;
     raf=win.requestAnimationFrame(tick);
-    if(editing||doc.hidden||!doc.hasFocus()||!active()){reset();status.textContent="等待输入会话";render();return;}
+    if(editing||doc.hidden||!doc.hasFocus()||!active()){reset();setStatus("等待输入会话");render();return;}
     let pads:Gamepad[]=[];
     try{pads=Array.from(win.navigator.getGamepads?.()??[]).filter((g):g is Gamepad=>!!g&&g.connected&&g.mapping==="standard"&&g.axes.length>=4&&g.buttons.length>=16);}catch{/* CEF may deny Gamepad API */}
-    if(pads.length!==1){reset();status.textContent=pads.length?"检测到多个手柄，请使用触屏九键":"未检测到标准手柄，请按键唤醒或返回触屏九键";render();return;}
+    if(pads.length!==1){reset();setStatus(pads.length?"检测到多个手柄，请使用触屏九键":"未检测到标准手柄，请按键唤醒或返回触屏九键");render();return;}
     const pad=pads[0];
     if(selected!==pad.index){reset();selected=pad.index;}
     l=direction(pad.axes[0],pad.axes[1],l);r=direction(pad.axes[2],pad.axes[3],r);
@@ -103,7 +104,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     }
     else if(action==="cancel"){if(spelling){spelling=false;spellBank=0;}else if(context.preedit||waiting)choose(["","clear",true]);else dismiss?.();}
     else if(action==="touch"&&!context.preedit&&!waiting)touch();
-    status.textContent=hint||(busy?"正在更新候选 · "+pending+" 待处理":machine.armed?"手柄已就绪":"请松开按键并让摇杆回中");
+    setStatus(hint||(busy?"正在更新候选 · "+pending+" 待处理":machine.armed?"手柄已就绪":"请松开按键并让摇杆回中"));
     render();
   }
   signal.addEventListener("abort",()=>{win.cancelAnimationFrame(raf);reset();},{once:true});
