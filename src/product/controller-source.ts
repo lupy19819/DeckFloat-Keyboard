@@ -23,27 +23,43 @@ export function browserFrames(win:Window):PadFrame[]{
 }
 export function controllerSource(win:Window,signal:AbortSignal,input?:SteamInputSource){
   let pending:PadFrame[]=[],latest:PadFrame|undefined,invalid=false,registered=false,closed=false,source:"steam"|"browser"|undefined;
-  const started=win.performance.now();
+  let started=win.performance.now(),generation=0;
   let registration:{unregister():void}|undefined;
-  if(typeof input?.RegisterForControllerStateChanges==="function"){
-    try{
-      registration=input.RegisterForControllerStateChanges(changes=>{
-        if(closed||signal.aborted||source==="browser")return;
-        if(!Array.isArray(changes)) {invalid=true;return;}
-        for(const change of changes){
-          const frame=steamFrame(change);
-          if(!frame){invalid=true;continue;}
-          // Never blend reports from different controllers into one gesture.
-          if(latest&&latest.id!==frame.id){invalid=true;continue;}
-          latest=frame;
-          if(pending.length>=128){pending=[];invalid=true;continue;}
-          pending.push(frame);
-        }
-      });
-      registered=!!registration&&typeof registration.unregister==="function";
-    }catch{}
+  // The keyboard can live in a separate CEF window. Prefer its own SteamClient.
+  let local:SteamInputSource|undefined;
+  try{local=(win as Window & {SteamClient?:{Input?:SteamInputSource}}).SteamClient?.Input;}catch{}
+  const candidates=[...new Set([local,input])].filter((s):s is SteamInputSource=>!!s&&typeof s.RegisterForControllerStateChanges==="function");
+  let nextCandidate=0;
+  function unsubscribe(){
+    generation++;registered=false;
+    try{registration?.unregister();}catch{}
+    registration=undefined;
   }
-  signal.addEventListener("abort",()=>{closed=true;pending=[];latest=undefined;try{registration?.unregister();}catch{}},{once:true});
+  function subscribeNext(){
+    unsubscribe();pending=[];latest=undefined;invalid=false;
+    while(!closed&&!signal.aborted&&nextCandidate<candidates.length){
+      const client=candidates[nextCandidate++],token=++generation;
+      started=win.performance.now();
+      try{
+        registration=client.RegisterForControllerStateChanges!(changes=>{
+          if(closed||signal.aborted||token!==generation||source==="browser")return;
+          if(!Array.isArray(changes)){invalid=true;return;}
+          for(const change of changes){
+            const frame=steamFrame(change);
+            if(!frame){invalid=true;continue;}
+            if(latest&&latest.id!==frame.id){invalid=true;continue;}
+            latest=frame;
+            if(pending.length>=128){pending=[];invalid=true;continue;}
+            pending.push(frame);
+          }
+        });
+        if(registration&&typeof registration.unregister==="function"){registered=true;return;}
+      }catch{}
+      unsubscribe();pending=[];latest=undefined;invalid=false;
+    }
+  }
+  subscribeNext();
+  signal.addEventListener("abort",()=>{closed=true;pending=[];latest=undefined;unsubscribe();},{once:true});
   return {
     reset(){pending=[];latest=undefined;invalid=false;source=undefined;},
     poll():{frames:PadFrame[];status:"steam"|"browser"|"waiting"|"multiple"|"invalid"|"missing"}{
@@ -57,6 +73,11 @@ export function controllerSource(win:Window,signal:AbortSignal,input?:SteamInput
       }
       if(source!=="browser"&&latest){source="steam";const frames=pending;pending=[];return {frames:frames.length?frames:[latest],status:"steam"};}
       if(registered&&source!=="browser"&&win.performance.now()-started<1200)return {frames:[],status:"waiting"};
+      if(source!=="browser"&&nextCandidate<candidates.length){
+        subscribeNext();
+        if(latest&&!invalid){source="steam";const frames=pending;pending=[];return {frames:frames.length?frames:[latest],status:"steam"};}
+        if(registered)return {frames:[],status:"waiting"};
+      }
       const pads=browserFrames(win);
       if(pads.length===1){source="browser";return {frames:pads,status:"browser"};}
       if(source==="browser")source=undefined;
