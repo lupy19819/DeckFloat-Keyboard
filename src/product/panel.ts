@@ -74,6 +74,8 @@ const styles = `
 .df-bar button { width:36px; height:28px; font-size:18px; background:rgba(53,59,69,var(--df-key-alpha,1)); }
 .df-bar .df-paste { width:44px; font-size:13px; flex:none; }
 .df-bar .df-hide { flex:none; width:34px; font-size:20px; }
+.df-bar .df-candidate-edit { width:38px; flex:none; font-size:13px; }
+.df-t9:has(.df-body[data-selecting="true"]) > .df-footer,.df-t9:has(.df-body[data-selecting="true"]) > .df-edges { display:none!important; }
 .df-composing { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#a9c3d5; font-size:13px; padding-left:4px; }
 .df-candidates { display:flex; align-items:stretch; gap:3px; height:36px; flex:none; min-width:0; border-bottom:1px solid #505864; padding-bottom:3px; }
 .df-words { flex:1; min-width:0; display:flex; gap:4px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; touch-action:pan-x; align-items:stretch; }

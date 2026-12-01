@@ -1,11 +1,11 @@
 ## 中文
 
-- Rime 每页候选数从默认 5 增至 12，普通候选横栏保留滚动；展开区域短词四列排列，长词跨列，必要时纵向滚动。
-- 翻页控制移至顶部候选栏，释放原底部翻页行；保留 RC21 左侧音节选择。真实词数取决于引擎结果，不填充虚假候选。
-- 通过现有独立用户配置修改 menu/page_size，不替换语言包，不重置词频。
-- 使用固定 v1 语言资源验证真实引擎分页与第 12 个候选选择，保留 RC22 收起及调整菜单。实际掌机视觉效果尚未验证。
+- 展开候选改为独立选词状态，隐藏数字、中英、符号、空格、粘贴及工具菜单；保留左侧拼音筛选、顶部删除拼音、重输、关闭、翻页及返回键盘。
+- Rime 每页候选上限增至 16，短词四列，长词跨列，必要时纵向滚动。实际候选数量由引擎决定，不填充虚假候选。
+- 完成选词或重输后自动恢复普通布局；返回保留拼音。调整模式也只暂时隐藏调整工具。
+- 使用现有用户配置调整分页，保留原语言包、词频和 RC22 功能。真实引擎专项验证通过才发布。
 
 ## English
 
-- Increase the Rime page size to 12; four-column short-word grid, wider spans for long candidates, compact paging in the header.
-- Keep live spelling rail and existing input/layout behavior. No language resource reinstall. Verify against pinned v1 runtime in release CI.
+- Dedicated expanded candidate mode hides unrelated input switches and tools, retaining spelling, deletion, reset, paging, return and dismiss.
+- Sixteen candidates per Rime page, four-column adaptive grid. Restore the normal keyboard on completion or return. No language pack reinstall.

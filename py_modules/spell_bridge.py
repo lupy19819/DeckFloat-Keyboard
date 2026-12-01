@@ -36,7 +36,7 @@ def prepare(state: Path, learning: bool):
     lua = state / "lua"
     lua.mkdir(mode=0o700, exist_ok=True)
     (lua / "df_spell.lua").write_text(LUA, encoding="utf-8")
-    patch = "patch:\n  'engine/processors/@before 0': lua_processor@*df_spell\n  menu/page_size: 12\n"
+    patch = "patch:\n  'engine/processors/@before 0': lua_processor@*df_spell\n  menu/page_size: 16\n"
     if not learning:
         patch += "  translator/enable_user_dict: false\n"
     (state / "t9.custom.yaml").write_text(patch, encoding="utf-8")

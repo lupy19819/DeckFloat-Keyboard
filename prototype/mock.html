@@ -113,7 +113,7 @@
             if(command==="prev") Object.assign(context,{preedit:"wo\'636",candidates:["我们","我呢","我么","我哦","我"],lastPage:false});
           }
           if (window.denseFixture) {
-            const words=["你","泥","呢","拟","妮","尼","逆","倪","腻","匿","溺","霓"];
+            const words=["你","泥","呢","拟","妮","尼","逆","倪","腻","匿","溺","霓","旎","鲵","猊","睨"];
             if (/^[2-9]$/.test(command)||command==="prev") Object.assign(context,{preedit:"64",candidates:words,lastPage:false});
             if(command==="next")Object.assign(context,{preedit:"64",candidates:["你好"],page:1,lastPage:true});
             if(command.startsWith("select "))context.commit=words[Number(command.slice(7))];

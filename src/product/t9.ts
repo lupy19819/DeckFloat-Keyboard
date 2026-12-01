@@ -107,7 +107,12 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
   const hide=button("⌄",()=>{if(busy)return;stopRepeat();if(!controls?.dismiss?.()){notice="无法关闭，请使用系统快捷键";render();}});
   hide.setAttribute("aria-label","收起键盘");hide.title="收起键盘（不发送回车）";hide.className="df-hide";
   hide.hidden=!controls?.dismiss;
-  bar.append(editor, paste, menu, hide);
+  const candidateBack=button("⌫",()=>{if(!busy&&state.preedit)choose(["⌫","back",true]);});
+  candidateBack.setAttribute("aria-label","删除拼音");candidateBack.className="df-candidate-edit";
+  const candidateClear=button("重输",()=>{if(!busy&&state.preedit)choose(["重输","clear",true]);});
+  candidateClear.setAttribute("aria-label","重输拼音");candidateClear.className="df-candidate-edit";
+  candidateBack.hidden=true;candidateClear.hidden=true;
+  bar.append(editor, paste, menu, candidateBack, candidateClear, hide);
   for (const name of ["123", "EN", "符"] as Mode[]) {
     const control = button(name === "EN" ? "中/英" : name, () => changeMode(mode === name ? (name === "EN" ? "中" : mainMode) : name));
     control.setAttribute("aria-label", name);
@@ -219,6 +224,11 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
       control.textContent = name === "EN" ? (mode === "EN" ? "中文" : (mode !== "中" && mainMode === "EN" ? "ABC" : "中/英")) : name === "符" ? (mode === "符" ? returnLabel : "符号") : (mode === "123" ? returnLabel : "123");
     }
     if (!state.preedit || mode !== "中" || awaiting) expanded = false;
+    const selecting=expanded&&!tools;
+    paste.hidden=selecting;menu.hidden=selecting;
+    candidateBack.hidden=!selecting;candidateClear.hidden=!selecting;
+    candidateBack.disabled=busy;candidateClear.disabled=busy;
+    body.dataset.selecting=String(selecting);
     editor.textContent = notice || state.preedit || (mode === "中" ? "中文 · 九键" : mode === "EN" ? "English" : mode === "123" ? "数字" : "符号");
     editor.title = [state.preedit, notice].filter(Boolean).join(" · ");
     const chineseMode = mode === "中";
