@@ -10,6 +10,7 @@ import { auditKeyCenters, watchGamepad } from "./interaction.ts";
 import { packForLayout } from "./languages.ts";
 import { applyKey } from "./edit.ts";
 import { mountController } from "./controller-view.ts";
+import type {LinuxPadRpc} from "./linux-pad.ts";
 import { CompositionSession } from "./composition.ts";
 import { appearanceAlpha } from "./settings.ts";
 import type { Frame, Settings } from "./settings.ts";
@@ -19,6 +20,7 @@ export type Product = {
   settings: Settings;
   editing: boolean;
   ime: Ime;
+  linuxPad?: LinuxPadRpc;
   save(frame: Frame): void;
   useNative(): void;
   useTouch?(): void;
@@ -392,7 +394,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         if(!next)return false;
         if(controllerTarget&&!target.sameRecipient(controllerTarget,next))controllerView?.resetLocal();
         controllerTarget=next;return true;
-      }, () => product.useTouch?.(), dismiss,product.settings.locale,host.SteamClient?.Input) : undefined;
+      }, () => product.useTouch?.(), dismiss,product.settings.locale,host.SteamClient?.Input,product.linuxPad) : undefined;
       captureMode=()=>{shared.mode=keyUI.modeState();};
       shared.notify=()=>{if(!stopped) { const ctx=shared.clearComposition?emptyContext:shared.context; const feedback=shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice; keyUI.update(ctx,shared.pending>0,tr(feedback),Boolean(shared.pendingText)); controllerView?.update(ctx,shared.pending,tr(feedback),Boolean(shared.pendingText)); }};
       shared.fail=reason=>fallback(reason);
@@ -496,7 +498,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       void start();
       watchGamepad(nav, signal, (button, phase, fallback) => {
         trace("gamepad", button, [phase, fallback]);
-      }, () => !stopped && shell.isConnected);
+      }, () => !stopped && shell.isConnected && (!experimental || !!controllerView?.ready()));
     }
   } catch {
     fallback("mount");

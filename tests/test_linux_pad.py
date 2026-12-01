@@ -1,0 +1,41 @@
+import unittest
+from py_modules.linux_pad import axis_value,trigger_value,Pad,BUTTONS,EV_ABS,EV_KEY,EV_SYN,SYN_REPORT,SYN_DROPPED
+
+class LinuxPadTest(unittest.TestCase):
+    def pad(self):
+        p=Pad.__new__(Pad)
+        p.fd=-1;p.keys=set(BUTTONS);p.axes={0,1,3,4,16,17}
+        p.ranges={a:(-32768,32767) for a in (0,1,3,4)}
+        p.raw={a:0 for a in (0,1,3,4,16,17)}
+        p.pressed=set();p.trigger=[False,False];p.dropped=False;p.dirty=False;p.serial=0;p.latest=p.frame(0)
+        return p
+    def test_axes(self):
+        self.assertEqual(axis_value(-32768,-32768,32767),-1)
+        self.assertEqual(axis_value(32767,-32768,32767),1)
+        self.assertAlmostEqual(axis_value(0,-32768,32767),0,places=4)
+    def test_trigger_hysteresis(self):
+        self.assertFalse(trigger_value(150,0,255,False))
+        self.assertTrue(trigger_value(150,0,255,True))
+    def test_ordered_edges_and_timestamp(self):
+        p=self.pad()
+        p.feed(1,100,EV_ABS,0,32767)
+        p.feed(1,200,EV_KEY,BUTTONS[6],1)
+        a=p.feed(1,300,EV_SYN,SYN_REPORT,0)
+        p.feed(1,400,EV_KEY,BUTTONS[6],0)
+        b=p.feed(1,500,EV_SYN,SYN_REPORT,0)
+        self.assertEqual(a["axes"][0],1)
+        self.assertTrue(a["buttons"][6]);self.assertFalse(b["buttons"][6])
+        self.assertLess(a["time"],b["time"])
+    def test_dpad(self):
+        p=self.pad()
+        p.feed(1,0,EV_ABS,16,-1)
+        p.feed(1,0,EV_ABS,17,1)
+        f=p.feed(1,0,EV_SYN,SYN_REPORT,0)
+        self.assertTrue(f["buttons"][14]);self.assertTrue(f["buttons"][13])
+    def test_drop_not_replayed(self):
+        p=self.pad()
+        p.sync=lambda:None
+        p.feed(1,0,EV_SYN,SYN_DROPPED,0)
+        self.assertIsNone(p.feed(1,0,EV_KEY,BUTTONS[6],1))
+        self.assertEqual(p.feed(1,0,EV_SYN,SYN_REPORT,0),"resync")
+        self.assertNotIn(BUTTONS[6],p.pressed)

@@ -2,11 +2,11 @@
 // Steam's controller state uses signed 16-bit sticks (positive Y up) and Valve button masks.
 // References: docsForSteamClientAPI Input.md; SDL hidapi steam controller state masks.
 // The browser API remains a compatibility fallback, not the SteamOS primary input source.
-export type PadFrame={id:string;axes:number[];buttons:boolean[]};
+export type PadFrame={id:string;axes:number[];buttons:boolean[];time?:number;seq?:number};
 export type SteamInputSource={
   RegisterForControllerStateChanges?:(callback:(changes:unknown)=>void)=>{unregister():void}|undefined;
 };
-const masks=[0x80,0x20,0x40,0x10,0x08,0x04,0x02,0x01,0x1000,0x4000,0x400000,0,0x100,0x800,0x400,0x200,0x2000];
+const masks=[0x80,0x20,0x40,0x10,0x08,0x04,0x02,0x01,0x1000,0x4000,0x400000,0x4000000,0x100,0x800,0x400,0x200,0x2000];
 export function steamFrame(value:unknown):PadFrame|undefined{
   if(!value||typeof value!=="object")return;
   const s=value as Record<string,unknown>;

@@ -21,6 +21,11 @@ except ModuleNotFoundError:
     from py_modules.language_packs import CHINESE, resolve_pack
     from py_modules.decky_runtime import install_platform, install_runtime, runtime_status
 
+try:
+    from linux_pad import LinuxPad
+except ModuleNotFoundError:
+    from py_modules.linux_pad import LinuxPad
+
 
 def _integer(value, low, high):
     return type(value) is int and low <= value <= high
@@ -67,6 +72,21 @@ def _valid(payload):
 class Plugin:
     def __init__(self):
         self.ime = RimeChild()
+        self.linux_pad = LinuxPad()
+        self._init_other()
+
+    async def pad_start(self, token):
+        return self.linux_pad.start(token)
+
+    async def pad_poll(self, token):
+        return self.linux_pad.poll(token)
+
+    async def pad_close(self, token):
+        if isinstance(token, str):
+            self.linux_pad.close(token)
+        return {"status":"closed"}
+
+    def _init_other(self):
         self.update_lock = asyncio.Lock()
         self.credential_lock = asyncio.Lock()
         self.credentials = CredentialSession()
@@ -215,6 +235,7 @@ class Plugin:
         return await self.ime.close(token, keep_warm)
 
     async def _unload(self):
+        self.linux_pad.close()
         await self.ime.shutdown()
         if self.resource_task is not None:
             await asyncio.shield(self.resource_task)

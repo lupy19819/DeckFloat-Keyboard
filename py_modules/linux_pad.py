@@ -1,0 +1,223 @@
+"""Read-only Linux gamepad adapter. No grabs, writes, keyboard monitoring or system changes."""
+import asyncio
+import ctypes
+import errno
+import fcntl
+import glob
+import math
+import os
+import struct
+import time
+
+EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
+SYN_REPORT, SYN_DROPPED = 0, 3
+# Linux positional buttons, in the existing standard gamepad order.
+BUTTONS = (0x130,0x131,0x134,0x133,0x136,0x137,0x138,0x139,
+           0x13a,0x13b,0x13d,0x13e,0x220,0x221,0x222,0x223,0x13c)
+AXES = (0,1,3,4)
+HAT_X,HAT_Y=16,17
+EVENT=struct.Struct("@llHHi")
+ABSINFO=struct.Struct("=iiiiii")
+MAX_FRAMES=128
+
+def ioctl_read(n,size):
+    return (2<<30)|(size<<16)|(ord("E")<<8)|n
+
+def bits(fd,n,size):
+    buf=bytearray(size)
+    fcntl.ioctl(fd,ioctl_read(n,size),buf,True)
+    return {i for i in range(size*8) if buf[i//8] & (1<<(i%8))}
+
+def absinfo(fd,axis):
+    buf=bytearray(ABSINFO.size)
+    fcntl.ioctl(fd,ioctl_read(0x40+axis,len(buf)),buf,True)
+    return ABSINFO.unpack(buf)
+
+def axis_value(value,lo,hi):
+    if hi<=lo:return 0.0
+    return max(-1.0,min(1.0,2*(value-lo)/(hi-lo)-1))
+
+def trigger_value(value,lo,hi,held):
+    if hi<=lo:return False
+    return (value-lo)/(hi-lo)>=(.45 if held else .65)
+
+class Pad:
+    def __init__(self,fd,path,keys,axes):
+        self.fd,self.path,self.keys,self.axes=fd,path,keys,axes
+        self.ranges={}
+        self.raw={}
+        self.pressed=set()
+        self.trigger=[False,False]
+        self.dropped=False
+        self.dirty=False
+        self.stamp=0
+        self.serial=0
+        self.latest=None
+        self.sync()
+
+    def sync(self):
+        self.pressed=bits(self.fd,0x18,96)
+        relevant=set(AXES)|{HAT_X,HAT_Y,2,5,9,10}
+        for axis in self.axes & relevant:
+            val,lo,hi,*_=absinfo(self.fd,axis)
+            self.ranges[axis]=(lo,hi)
+            self.raw[axis]=val
+        self.trigger=[False,False]
+        self.latest=self.frame(time.monotonic()*1000)
+
+    def frame(self,stamp):
+        axes=[axis_value(self.raw[a],*self.ranges[a]) for a in AXES]
+        buttons=[b in self.pressed for b in BUTTONS]
+        for i,choices in enumerate(((2,10),(5,9))):
+            # Prefer the physical digital trigger when advertised, otherwise use its analog axis.
+            if BUTTONS[6+i] not in self.keys:
+                for a in choices:
+                    if a in self.raw:
+                        self.trigger[i]=trigger_value(self.raw[a],*self.ranges[a],self.trigger[i])
+                        buttons[6+i]=self.trigger[i]
+                        break
+        if HAT_X in self.raw:
+            buttons[14]|=self.raw[HAT_X]<0
+            buttons[15]|=self.raw[HAT_X]>0
+        if HAT_Y in self.raw:
+            buttons[12]|=self.raw[HAT_Y]<0
+            buttons[13]|=self.raw[HAT_Y]>0
+        self.serial+=1
+        return {"axes":axes,"buttons":buttons,"time":stamp,"seq":self.serial}
+
+    def feed(self,sec,usec,typ,code,value):
+        if typ==EV_SYN and code==SYN_DROPPED:
+            self.dropped=True
+            self.dirty=False
+            return None
+        if self.dropped:
+            if typ==EV_SYN and code==SYN_REPORT:
+                self.sync()
+                self.dropped=False
+                return "resync"
+            return None
+        if typ==EV_KEY and code in BUTTONS and value in (0,1):
+            old=code in self.pressed
+            if value:self.pressed.add(code)
+            else:self.pressed.discard(code)
+            self.dirty|=old!=bool(value)
+        elif typ==EV_ABS and code in self.raw:
+            self.dirty|=self.raw[code]!=value
+            self.raw[code]=value
+        elif typ==EV_SYN and code==SYN_REPORT and self.dirty:
+            self.dirty=False
+            next_frame=self.frame(sec*1000+usec/1000)
+            old=self.latest
+            self.latest=next_frame
+            if old is None or (old["axes"],old["buttons"])!=(next_frame["axes"],next_frame["buttons"]):
+                return next_frame
+        return None
+
+    def close(self):
+        if self.fd>=0:
+            os.close(self.fd)
+            self.fd=-1
+
+def open_pad(path):
+    fd=os.open(path,os.O_RDONLY|os.O_NONBLOCK|os.O_CLOEXEC)
+    try:
+        keys=bits(fd,0x21,96)
+        axes=bits(fd,0x23,8)
+        # Complete dual-stick pad only; never consume keyboard/mouse or partial sensors.
+        if not set(AXES)<=axes or not {0x130,0x131,0x133,0x134,0x136,0x137}<=keys:
+            return None
+        if not all(BUTTONS[6+i] in keys or bool(set(a)&axes) for i,a in enumerate(((2,10),(5,9)))):
+            return None
+        pad=Pad(fd,path,keys,axes)
+        if any(pad.ranges[a][0]>=pad.ranges[a][1] for a in AXES):
+            return None
+        fd=-1
+        return pad
+    finally:
+        if fd>=0:os.close(fd)
+
+class LinuxPad:
+    """One lease, one selected complete source. Read batches, not last-state polling."""
+    def __init__(self):
+        self.token=None
+        self.pads={}
+        self.selected=None
+        self.scan_at=0
+        self.expiry=None
+        self.denied=0
+
+    def close(self,token=None):
+        if token is not None and self.token!=token:return
+        if self.expiry is not None:self.expiry.cancel()
+        self.expiry=None
+        for pad in self.pads.values():pad.close()
+        self.pads.clear()
+        self.token=self.selected=None
+
+    def renew(self):
+        if self.expiry is not None:self.expiry.cancel()
+        self.expiry=asyncio.get_running_loop().call_later(2.5,self.close,self.token)
+
+    def start(self,token):
+        if not isinstance(token,str) or not 16<=len(token)<=64 or not token.isalnum():
+            return {"status":"invalid"}
+        if self.token!=token:
+            self.close()
+            self.token=token
+            self.scan_at=0
+        self.renew()
+        return self.poll(token)
+
+    def scan(self):
+        self.denied=0
+        for path in sorted(glob.glob("/dev/input/event*")):
+            if path in self.pads:continue
+            try:
+                pad=open_pad(path)
+                if pad:self.pads[path]=pad
+            except PermissionError:self.denied+=1
+            except OSError:pass
+
+    def poll(self,token):
+        if not self.token or token!=self.token:return {"status":"stale","frames":[]}
+        self.renew()
+        if time.monotonic()>=self.scan_at:
+            self.scan_at=time.monotonic()+1
+            self.scan()
+        frames=[]
+        reset=False
+        for path,pad in list(self.pads.items()):
+            # Bound work and do not accumulate events for other devices.
+            try:
+                for _ in range(8):
+                    try:data=os.read(pad.fd,EVENT.size*64)
+                    except BlockingIOError:break
+                    if not data:raise OSError(errno.ENODEV,"removed")
+                    if len(data)%EVENT.size:raise OSError(errno.EIO,"partial report")
+                    for ev in EVENT.iter_unpack(data):
+                        frame=pad.feed(*ev)
+                        if frame=="resync":
+                            if self.selected==path:reset=True
+                        elif frame is not None:
+                            if self.selected is None and not reset:
+                                # First meaningful input picks the active pad; it is never submitted.
+                                self.selected=path
+                                reset=True
+                            if self.selected==path:frames.append(frame)
+                    if len(frames)>MAX_FRAMES:
+                        reset=True
+                        frames=[]
+                else:
+                    if self.selected==path:reset=True
+            except OSError:
+                pad.close()
+                del self.pads[path]
+                if self.selected==path:
+                    self.selected=None
+                    reset=True
+        if self.selected is None:
+            return {"status":"waiting" if self.pads else "permission" if self.denied else "missing","frames":[]}
+        pad=self.pads[self.selected]
+        if reset:frames=[pad.latest]
+        if not frames:frames=[pad.latest]
+        return {"status":"ready","reset":reset,"frames":[dict(f,id=self.selected) for f in frames]}

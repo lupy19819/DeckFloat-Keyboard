@@ -1,4 +1,6 @@
 import { controllerSource } from "./controller-source.ts";
+import {linuxPadSource} from "./linux-pad.ts";
+import type {LinuxPadRpc} from "./linux-pad.ts";
 import type { PadFrame, SteamInputSource } from "./controller-source.ts";
 import { translator } from "./i18n.ts";
 import type { Locale } from "./i18n.ts";
@@ -36,10 +38,12 @@ function menu(kind:string,cells:(Entry|undefined)[]):Menu{return {kind,cells,key
 function indexed(kind:string,words:string[],offset:number,entry:(w:string,i:number)=>Entry):Menu{
   return menu(kind,Array.from({length:9},(_,j)=>{const i=candidateIndex(offset,j,words.length);return i===undefined?undefined:entry(words[i],i);}));
 }
-export function mountController(doc:Document,signal:AbortSignal,choose:Parameters<typeof keypad>[1],active:()=>boolean,touch:()=>void,dismiss?:()=>boolean,locale?:Locale,steamInput?:SteamInputSource){
+export function mountController(doc:Document,signal:AbortSignal,choose:Parameters<typeof keypad>[1],active:()=>boolean,touch:()=>void,dismiss?:()=>boolean,locale?:Locale,steamInput?:SteamInputSource,linuxRpc?:LinuxPadRpc){
   const tr=translator(locale),englishProfile=locale==="en";
   const win=doc.defaultView!;
   const source=controllerSource(win,signal,steamInput);
+  const linux=linuxPadSource(win,signal,linuxRpc);
+  let inputReady=false,linuxOwner=false;
   const element=doc.createElement("div");element.dataset.dfController="true";
   Object.assign(element.style,{display:"flex",flexDirection:"column",flex:"1",minHeight:"0",gap:"5px"});
   const preedit=doc.createElement("div");preedit.setAttribute("aria-live","polite");
@@ -119,15 +123,20 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     else if(entry.kind==="letter"||entry.kind==="literal")queueLiteral(entry.value);
     centerExact=false;
   }
-  const suspend=()=>{inputEpoch++;source.reset();resetPhysical();};
+  const suspend=()=>{inputEpoch++;source.reset();linux.active(false);inputReady=false;linuxOwner=false;resetPhysical();};
   win.addEventListener("blur",suspend,{signal});doc.addEventListener("visibilitychange",suspend,{signal});
   function tick(){
     if(signal.aborted)return;raf=win.requestAnimationFrame(tick);
     if(editing||doc.hidden||!doc.hasFocus()||!active()){suspend();setStatus("等待输入会话");render();return;}
-    const sample=source.poll();
+    linux.active(true);
+    const raw=linux.take();
+    if(raw.ready!==linuxOwner||raw.ready&&raw.reset){resetPhysical();linuxOwner=raw.ready;}
+    const sample=raw.ready?{frames:raw.frames,status:"linux"}:source.poll();
+    if(raw.ready&&!raw.frames.length)return;
+    inputReady=sample.frames.length>0;
     if(!sample.frames.length){
       resetPhysical();
-      setStatus(sample.status==="waiting"?"等待 Steam 手柄状态，请松开按键":sample.status==="invalid"?"Steam 手柄状态异常，请松开按键":sample.status==="multiple"?"检测到多个手柄，请使用触屏九键":sample.status==="unmapped"?"检测到手柄，但浏览器未提供标准映射":sample.status==="registrationFailed"?"Steam 手柄订阅失败，正在重试":"Steam 原生接口不可用，浏览器未检测到手柄");
+      setStatus(sample.status==="waiting"?"等待 Steam 手柄状态，请松开按键":sample.status==="invalid"?"Steam 手柄状态异常，请松开按键":sample.status==="multiple"?"检测到多个手柄，请使用触屏九键":sample.status==="unmapped"?"检测到手柄，但浏览器未提供标准映射":sample.status==="registrationFailed"?"Steam 手柄订阅失败，正在重试":raw.status==="waiting"?"请拨动摇杆，再松开回中":raw.status==="permission"?"Linux 手柄读取权限不足":"Steam 原生接口不可用，浏览器未检测到手柄");
       render();return;
     }
     // A recipient change can occur inside active() or processFrame(). Do not replay an old batch into the new field.
@@ -137,6 +146,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
   function processFrame(pad:PadFrame,sourceName:string){
     if(selected!==pad.id){resetPhysical();selected=pad.id;}
     if(!pad.axes.every(Number.isFinite)){resetPhysical();setStatus("摇杆数据异常");render();return;}
+    const eventTime=pad.time??win.performance.now();
     const oldL=l,oldR=r;
     l=direction(pad.axes[0],pad.axes[1],l);r=direction(pad.axes[2],pad.axes[3],r);
     if(l!==oldL){suppressLeft=undefined;centerExact=false;}
@@ -150,9 +160,9 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     if(action)hint="";
     if(modeStart!==undefined){
       if(busy||buttons.some((b,i)=>b&&i!==15))modeStart=undefined;
-      else if(!buttons[15]){changeMode(win.performance.now()-modeStart);modeStart=undefined;}
+      else if(!buttons[15]){changeMode(Math.max(0,eventTime-modeStart));modeStart=undefined;}
     }
-    if(action==="mode")modeStart=win.performance.now();
+    if(action==="mode")modeStart=eventTime;
     else if(action==="digit"&&!waiting){
       // A numeric LT stroke does not change the right menu: preserve the other hand.
       if(!numeric){unlock();centerExact=false;symbolPage=0;}
@@ -195,12 +205,12 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
       unlock();if(centerExact){centerExact=false;}else if(spelling){spelling=false;spellBank=0;}else if(seq){seq="";englishBank=0;symbolPage=0;suppressLeft=l;}else if(context.preedit||waiting)choose(["","clear",true]);else if(numeric){numeric=false;symbolPage=0;}else dismiss?.();
     }
     else if(action==="touch"&&!composing())touch();
-    setStatus(hint||(modeStart!==undefined&&win.performance.now()-modeStart>=modeHoldMs?"松开进入/退出数字":busy?"正在更新 · "+pending+" 待处理":machine.armed?(sourceName==="steam"?"Steam 手柄已就绪":"手柄已就绪"):"请松开按键并让摇杆回中"));
+    setStatus(hint||(modeStart!==undefined&&eventTime-modeStart>=modeHoldMs?"松开进入/退出数字":busy?"正在更新 · "+pending+" 待处理":machine.armed?(sourceName==="steam"?"Steam 手柄已就绪":sourceName==="linux"?"Linux 手柄已就绪":"手柄已就绪"):"请松开按键并让摇杆回中"));
     render();
   }
   signal.addEventListener("abort",()=>{win.cancelAnimationFrame(raf);resetPhysical();},{once:true});
   render();raf=win.requestAnimationFrame(tick);
-  return {element,resetLocal,update(c:Context,p:number,n:string,w:boolean){
+  return {element,resetLocal,ready:()=>inputReady&&machine.armed,update(c:Context,p:number,n:string,w:boolean){
     if(c!==context){
       const changed=c.preedit!==context.preedit||c.page!==context.page||JSON.stringify(c.candidates)!==JSON.stringify(context.candidates);
       if(changed){bank=tailPage===c.page?Math.max(0,Math.ceil(c.candidates.length/9)-1):0;spellBank=0;if(!c.preedit){spelling=false;symbolPage=0;}unlock();}

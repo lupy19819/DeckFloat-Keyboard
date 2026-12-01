@@ -73,6 +73,7 @@ export default definePlugin(() => {
   function refresh() {
     controller.configure(options, {
       settings: credentialEntryActive ? { ...settings, enabled: false } : settings, editing, ime,
+      linuxPad: {start: token=>callable<[string],import("./product/linux-pad.ts").LinuxPadReply>("pad_start")(token),poll:token=>callable<[string],import("./product/linux-pad.ts").LinuxPadReply>("pad_poll")(token),close:token=>callable<[string],unknown>("pad_close")(token)},
       save(frame: Frame) {
         settings = { ...settings, [settings.layout]: frame };
         saveSettings(storage, settings);
