@@ -139,6 +139,15 @@ try {
     await press(6);await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await press(7);await page.waitForFunction(()=>window.calls.some(([v])=>v==="0"));
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    // Numeric independent hands: holding right on "." must survive a left digit.
+    await axes([0,0,1,0]);
+    const numericStart=await page.locator("#target").inputValue();
+    await press(6,[0,0,1,0]);
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await press(7,[0,0,1,0]);
+    await page.waitForFunction(start=>document.querySelector("#target").value===start+"5.",numericStart,{timeout:3000});
+    await axes([0,0,0,0]);
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await longMode();await view.locator('[data-controller-side="left"]').getByText("JKL",{exact:true}).waitFor();
     await press(15); // back to Chinese
     await page.evaluate(()=>{window.imeCommands=[];window.deferDigit=true;window.resumeDigit=undefined;});
