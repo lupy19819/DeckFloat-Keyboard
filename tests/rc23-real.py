@@ -19,16 +19,15 @@ async def main():
                 result=await service.action(token,command)
                 assert result["status"]=="ready",result
                 return result["context"]
-            # One numeric key has many valid syllables. The last candidate
-            # must be selectable through the existing current-page index API.
-            # Find a sufficiently ambiguous fixture; a single digit may
-            # legitimately return only a few total candidates.
+            # Use a fully specified syllable to avoid testing partial-word
+            # selections from ambiguous multi-syllable inputs.
             first=None
-            for digits in ("64","44","74","94664","64426","636"):
+            for digits,spelling in (("64","ni"),("744","shi"),("94","yi"),("44","ji")):
                 await act("clear")
                 for digit in digits:
-                    candidate=await act(digit)
-                print("candidate probe",digits,len(candidate["candidates"]),candidate["lastPage"],flush=True)
+                    await act(digit)
+                candidate=await act("spell "+spelling)
+                print("candidate probe",spelling,len(candidate["candidates"]),candidate["lastPage"],flush=True)
                 if len(candidate["candidates"])==16 and not candidate["lastPage"]:
                     first=candidate
                     break

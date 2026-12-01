@@ -107,12 +107,30 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
   const hide=button("⌄",()=>{if(busy)return;stopRepeat();if(!controls?.dismiss?.()){notice="无法关闭，请使用系统快捷键";render();}});
   hide.setAttribute("aria-label","收起键盘");hide.title="收起键盘（不发送回车）";hide.className="df-hide";
   hide.hidden=!controls?.dismiss;
-  const candidateBack=button("⌫",()=>{if(!busy&&state.preedit)choose(["⌫","back",true]);});
+  const candidateBack=backspace(["⌫","back",true],()=>expanded&&!!state.preedit);
   candidateBack.setAttribute("aria-label","删除拼音");candidateBack.className="df-candidate-edit";
   const candidateClear=button("重输",()=>{if(!busy&&state.preedit)choose(["重输","clear",true]);});
   candidateClear.setAttribute("aria-label","重输拼音");candidateClear.className="df-candidate-edit";
-  candidateBack.hidden=true;candidateClear.hidden=true;
-  bar.append(editor, paste, menu, candidateBack, candidateClear, hide);
+  const pageNumber=doc.createElement("span");pageNumber.className="df-page-number";pageNumber.hidden=true;
+  bar.append(editor, paste, menu, pageNumber, hide);
+  const selectionFooter=doc.createElement("footer");selectionFooter.className="df-selection-footer";selectionFooter.hidden=true;
+  const pagePrev=button("‹",()=>{if(!busy&&state.page>0)choose(["","prev",true]);});pagePrev.setAttribute("aria-label","上一页");
+  const pageNext=button("›",()=>{if(!busy&&!state.lastPage)choose(["","next",true]);});pageNext.setAttribute("aria-label","下一页");
+  const returnKeys=button("返回九键",()=>{stopRepeat();expanded=false;render();onKeysChanged();});
+  returnKeys.setAttribute("aria-label","收起候选");returnKeys.className="df-return-keys";
+  selectionFooter.append(pagePrev,pageNext,candidateClear,candidateBack,returnKeys);
+  // Horizontal swipe pages candidates; vertical movement retains native scrolling.
+  let swipe:{id:number;x:number;y:number}|undefined;
+  expandedArea.addEventListener("pointerdown",e=>{swipe=e.isTrusted&&e.isPrimary&&e.button===0&&!busy?{id:e.pointerId,x:e.clientX,y:e.clientY}:undefined;},{signal});
+  expandedArea.addEventListener("pointercancel",()=>{swipe=undefined;},{signal});
+  expandedArea.addEventListener("pointerup",e=>{
+    const start=swipe;swipe=undefined;
+    if(!start||start.id!==e.pointerId||!e.isTrusted||busy||!expanded)return;
+    const dx=e.clientX-start.x,dy=e.clientY-start.y;
+    if(Math.abs(dx)<40||Math.abs(dx)<Math.abs(dy)*1.6)return;
+    if(dx<0&&!state.lastPage)choose(["","next",true]);
+    else if(dx>0&&state.page>0)choose(["","prev",true]);
+  },{signal});
   for (const name of ["123", "EN", "符"] as Mode[]) {
     const control = button(name === "EN" ? "中/英" : name, () => changeMode(mode === name ? (name === "EN" ? "中" : mainMode) : name));
     control.setAttribute("aria-label", name);
@@ -131,13 +149,13 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
   choices.setAttribute("aria-label", "拼音与标点");
   body.append(choices, keys, expandedArea, toolArea);
 
-  function backspace(key: Key) {
+  function backspace(key: Key, allowed=()=>true) {
     let suppressClick = false;
-    const element = button(key[0], () => { if (!suppressClick) choose(key); });
+    const element = button(key[0], () => { if (!suppressClick && allowed()) choose(key); });
     element.style.touchAction = "none";
     element.addEventListener("contextmenu", event => event.preventDefault(), { signal });
     element.addEventListener("pointerdown", event => {
-      if (!event.isTrusted || !event.isPrimary || event.button !== 0) return;
+      if (!event.isTrusted || !event.isPrimary || event.button !== 0 || !allowed()) return;
       stopRepeat();
       suppressClick = false;
       const pointer = event.pointerId;
@@ -157,8 +175,9 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
       }
       function repeat() {
         if (!held()) return;
+        if(!allowed()){stopRepeat();return;}
         suppressClick = true;
-        if (!busy) choose(key, held);
+        if (!busy) choose(key, ()=>held()&&allowed());
         if (held()) timer = win.setTimeout(repeat, 90);
       }
       cancelHold = () => { suppressClick = true; stop(); };
@@ -223,11 +242,15 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
       const returnLabel = mainMode === "EN" ? "ABC" : "中文";
       control.textContent = name === "EN" ? (mode === "EN" ? "中文" : (mode !== "中" && mainMode === "EN" ? "ABC" : "中/英")) : name === "符" ? (mode === "符" ? returnLabel : "符号") : (mode === "123" ? returnLabel : "123");
     }
-    if (!state.preedit || mode !== "中" || awaiting) expanded = false;
+    if (!state.preedit || mode !== "中" || awaiting) {if(expanded)stopRepeat();expanded=false;}
     const selecting=expanded&&!tools;
     paste.hidden=selecting;menu.hidden=selecting;
-    candidateBack.hidden=!selecting;candidateClear.hidden=!selecting;
+    selectionFooter.hidden=!selecting;
+    candidate.hidden=selecting;
+    pageNumber.hidden=!selecting;pageNumber.textContent="第 "+(state.page+1)+" 页";
+    pagePrev.disabled=busy||state.page===0;pageNext.disabled=busy||state.lastPage;
     candidateBack.disabled=busy;candidateClear.disabled=busy;
+    returnKeys.disabled=busy;
     body.dataset.selecting=String(selecting);
     editor.textContent = notice || state.preedit || (mode === "中" ? "中文 · 九键" : mode === "EN" ? "English" : mode === "123" ? "数字" : "符号");
     editor.title = [state.preedit, notice].filter(Boolean).join(" · ");
@@ -267,8 +290,8 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
       lastCandidates = cs;
       candidate.replaceChildren(); expandedArea.replaceChildren();
       const words = doc.createElement("div"); words.className = "df-words";
-      const more = button(expanded ? "⌃" : "⌄", () => { if (busy || (!expanded && !state.candidates.length)) return; expanded = !expanded; tools = false; render(); onKeysChanged(); });
-      more.setAttribute("aria-label", expanded ? "收起候选" : "展开候选"); more.disabled = awaiting || (!expanded && !state.candidates.length);
+      const more = button("⌄", () => { if (busy || !state.candidates.length) return; stopRepeat(); expanded = true; tools = false; render(); onKeysChanged(); });
+      more.setAttribute("aria-label","展开候选"); more.disabled = awaiting || !state.candidates.length;
       if (awaiting) { words.append(button("确认待提交文字",()=>{if(!busy)choose(["","retry",true]);})); }
       else if (chineseMode && state.candidates.length) {
         state.candidates.forEach((label, index) => {
@@ -279,14 +302,13 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
           if (expanded) {
             const item = button(label, () => { if (!busy) choose(["", "select " + index, true]); });
             item.title = label;
-            const length=Array.from(label).reduce((n,ch)=>n+(/[\x00-\x7f]/.test(ch)?.55:1),0);
-            item.style.gridColumn="span "+(length>7?4:length>3?2:1);
+            const length=Array.from(label).reduce((n,ch)=>n+(/[\x00-\x7f]/.test(ch)?0.55:1),0);
+            item.style.gridColumn="span "+Math.max(1,Math.min(4,Math.ceil(length/3)));
             if(index===0)item.classList.add("df-first");
             expandedArea.append(item);
           }
         });
       } else { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = chineseMode ? (state.preedit ? "请选择拼音" : "输入拼音后选词") : "直接输入"; words.append(hint); }
-      if (expanded) { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = "更多候选"; words.append(hint); }
       if (mode === "符" && !awaiting) {
         for (const [index,category] of symbolCategories.entries()) {
           const tab=button(["中文","英文","更多"][index],()=>{
@@ -298,29 +320,17 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
           tab.setAttribute("aria-pressed",String(symbolPage===index));
           candidate.append(tab);
         }
-      } else {
-        candidate.append(words);
-        if (expanded) {
-          const prev = button("‹", () => { if (!busy) choose(["", "prev", true]); });
-          prev.setAttribute("aria-label","上一页");prev.className="df-page-prev";
-          const next = button("›", () => { if (!busy) choose(["", "next", true]); });
-          next.setAttribute("aria-label","下一页");next.className="df-page-next";
-          const page = doc.createElement("span"); page.className="df-page-number";page.textContent=String(state.page+1);
-          candidate.append(prev,page,next);
-        }
-        candidate.append(more);
-      }
+      } else candidate.append(words,more);
+      expandedArea.scrollTop=0;
     }
     for (const word of candidate.querySelectorAll<HTMLButtonElement>(".df-words button")) word.disabled = busy;
     for (const word of expandedArea.querySelectorAll<HTMLButtonElement>(":scope > button")) word.disabled = busy;
-    const prev=candidate.querySelector<HTMLButtonElement>(".df-page-prev"),next=candidate.querySelector<HTMLButtonElement>(".df-page-next");
-    if(prev)prev.disabled=busy||state.page===0;
-    if(next)next.disabled=busy||state.lastPage;
+
   }
 
   drawKeys();
   render();
-  return { bar, candidate, body, footer, stopRepeat, setEditing(value:boolean) { editing=value;tools=false;render();onKeysChanged(); }, modeState:()=>({mode,mainMode,uppercase,symbolPage}), update(context: Context, pending: boolean, feedback = "", waiting = false) {
+  return { bar, candidate, body, footer, selectionFooter, stopRepeat, setEditing(value:boolean) { editing=value;tools=false;render();onKeysChanged(); }, modeState:()=>({mode,mainMode,uppercase,symbolPage}), update(context: Context, pending: boolean, feedback = "", waiting = false) {
     state = context; busy = pending; notice = feedback; awaiting=waiting; render();
   } };
 }

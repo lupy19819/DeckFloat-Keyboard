@@ -74,7 +74,11 @@ const styles = `
 .df-bar button { width:36px; height:28px; font-size:18px; background:rgba(53,59,69,var(--df-key-alpha,1)); }
 .df-bar .df-paste { width:44px; font-size:13px; flex:none; }
 .df-bar .df-hide { flex:none; width:34px; font-size:20px; }
-.df-bar .df-candidate-edit { width:38px; flex:none; font-size:13px; }
+.df-selection-footer { display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.65fr);gap:4px;height:38px;flex:none; }
+.df-selection-footer button { font-size:16px; }
+.df-selection-footer .df-candidate-edit,.df-selection-footer .df-return-keys { font-size:13px; }
+.df-selection-footer .df-return-keys,.df-edges .df-edit-done { background:#3c748a; }
+.df-page-number { flex:none;white-space:nowrap;font-size:12px;color:#a9c3d5; }
 .df-t9:has(.df-body[data-selecting="true"]) > .df-footer,.df-t9:has(.df-body[data-selecting="true"]) > .df-edges { display:none!important; }
 .df-composing { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#a9c3d5; font-size:13px; padding-left:4px; }
 .df-candidates { display:flex; align-items:stretch; gap:3px; height:36px; flex:none; min-width:0; border-bottom:1px solid #505864; padding-bottom:3px; }
@@ -109,12 +113,11 @@ const styles = `
 .df-expanded { min-width:0; min-height:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); grid-auto-rows:minmax(34px,auto); gap:3px; overflow-y:auto; overflow-x:hidden; align-content:start; scrollbar-width:none; touch-action:pan-y; }
 .df-expanded > button { min-width:0; overflow-wrap:anywhere; white-space:normal; min-height:34px; font-size:14px; line-height:1.2; padding:3px; touch-action:pan-y; }
 .df-expanded .df-first { color:#a3d9f0; }
-.df-candidates .df-page-prev,.df-candidates .df-page-next { font-size:22px; min-width:32px; background:rgba(53,59,69,var(--df-key-alpha,1)); }
-.df-page-number { min-width:18px; align-self:center; text-align:center; font-size:12px; color:#a9c3d5; }
 .df-tools { display:flex; gap:6px; flex-direction:column; justify-content:center; }
 .df-tools button { min-height:42px; }
-.df-t9 > .df-edges { position:static; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; pointer-events:auto; flex:none; height:28px; }
+.df-t9 > .df-edges { position:static; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; pointer-events:auto; flex:none; height:28px; }
 .df-t9 > .df-edges button { position:static; min-width:0; min-height:28px; padding:0 3px; font-size:13px; }
+.df-t9 > .df-edges .df-edit-done { touch-action:manipulation;background:#3c748a; }
 .df-edges { position:absolute; inset:0; pointer-events:none; }
 .df-edges button { pointer-events:auto; position:absolute; touch-action:none; color:#e7f6f4; padding-inline:10px; }
 .df-native-edge .df-edges { inset:auto 0 -40px; height:36px; display:flex; gap:4px; }
@@ -272,7 +275,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
 
       let activeTarget: ReturnType<typeof target.read>;
       let recipientEpoch=0;
-      const auditCustom = () => scheduleAudit(shell, ".df-keys button:not(:disabled),.df-bar button,.df-footer button,.df-edges button,.df-tools button,.df-candidates > button:not(:disabled)", 2);
+      const auditCustom = () => scheduleAudit(shell, ".df-keys button:not(:disabled),.df-bar button,.df-footer button,.df-edges button,.df-tools button,.df-selection-footer button:not(:disabled),.df-candidates > button:not(:disabled)", 2);
       let checkQueued = false;
       recheck = () => {
         keyUI.stopRepeat();
@@ -441,7 +444,13 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       shell.setAttribute("aria-label", "DeckFloat 九键");
       // Layout editing replaces the bottom mode row, retaining the composing and candidate rows.
       // Attach both once; switching the edit tools does not rebuild the IME.
-      shell.append(keyUI.bar, keyUI.candidate, keyUI.body, keyUI.footer, edges);
+      const done=doc.createElement("button");done.type="button";done.tabIndex=-1;done.textContent="完成";done.className="df-edit-done";
+      let donePress:{id:number;x:number;y:number}|undefined;
+      done.addEventListener("pointerdown",e=>{if(e.isTrusted&&e.isPrimary&&e.button===0)donePress={id:e.pointerId,x:e.clientX,y:e.clientY};},{signal});
+      done.addEventListener("pointercancel",()=>{donePress=undefined;},{signal});
+      done.addEventListener("pointerup",e=>{const start=donePress;donePress=undefined;if(start&&e.isTrusted&&start.id===e.pointerId&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<=12)product.setEditing?.(false);},{signal});
+      done.hidden=!product.setEditing;edges.append(done);
+      shell.append(keyUI.bar, keyUI.candidate, keyUI.body, keyUI.footer, keyUI.selectionFooter, edges);
       changeEditing=value=>{keyUI.stopRepeat();edges.hidden=!value;keyUI.footer.hidden=value;keyUI.setEditing(value);};
       changeEditing(product.editing);
       parent.append(shell);

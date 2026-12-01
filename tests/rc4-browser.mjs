@@ -349,7 +349,10 @@ try {
  assert.equal(await rail.isVisible(),true);
  assert.equal(await expanded.isVisible(),true);
  const expandedRail=await rail.boundingBox(),wordsBox=await expanded.boundingBox();
- assert.deepEqual(expandedRail,oldRail);
+ assert.equal(expandedRail.x,oldRail.x);
+ assert.equal(expandedRail.width,oldRail.width);
+ assert.ok(expandedRail.height>=oldRail.height);
+ assert.ok(expandedRail.y<oldRail.y);
  assert.ok(expandedRail.x+expandedRail.width<=wordsBox.x);
  await page.getByRole('button',{name:'下一页',exact:true}).tap();
  await expanded.getByRole('button',{name:'我门',exact:true}).waitFor();
@@ -380,12 +383,22 @@ try {
  assert.equal(await page.getByRole('button',{name:'键盘工具',exact:true}).isVisible(),false);
  assert.equal(await page.getByRole('button',{name:'删除拼音',exact:true}).isVisible(),true);
  assert.equal(await page.getByRole('button',{name:'重输拼音',exact:true}).isVisible(),true);
- assert.equal(await page.locator('.df-candidates .df-page-next').count(),1);
+ assert.equal(await page.locator('.df-candidates').isVisible(),false);
+ assert.equal(await page.locator('.df-selection-footer').isVisible(),true);
+ assert.equal(await page.locator('.df-selection-footer').getByRole('button',{name:'下一页'}).count(),1);
  const visible=await expanded.evaluate(el=>{
    const rect=el.getBoundingClientRect();
    return [...el.children].every(btn=>{const r=btn.getBoundingClientRect();return r.top>=rect.top-1&&r.bottom<=rect.bottom+1&&r.left>=rect.left-1&&r.right<=rect.right+1;});
  });
  assert.equal(visible,true);
+ // Swipe to page 2 and back. No word may be committed by a swipe.
+ const bounds=await expanded.boundingBox();
+ await page.mouse.move(bounds.x+bounds.width-18,bounds.y+16);await page.mouse.down();
+ await page.mouse.move(bounds.x+18,bounds.y+16,{steps:6});await page.mouse.up();
+ await expanded.getByRole('button',{name:'你好',exact:true}).waitFor();
+ assert.equal(await page.locator('#target').inputValue(),'');
+ await page.mouse.move(bounds.x+18,bounds.y+16);await page.mouse.down();
+ await page.mouse.move(bounds.x+bounds.width-18,bounds.y+16,{steps:6});await page.mouse.up();
  await expanded.getByRole('button',{name:'睨',exact:true}).tap();
  await page.waitForFunction(()=>document.querySelector('#target').value==='睨');
  assert.equal(await page.evaluate(()=>window.imeCommands.at(-1)[1]),'select 15');
@@ -415,8 +428,7 @@ try {
  assert.equal(await page.locator('.df-edges').isVisible(),true);
  assert.equal(await page.locator('.df-footer').isVisible(),false);
  assert.equal(await page.locator('.df-composing').textContent(),'64');
- await page.getByRole('button',{name:'键盘工具',exact:true}).tap();
- await page.getByRole('button',{name:'完成位置与尺寸调整',exact:true}).tap();
+ await page.getByRole('button',{name:'完成',exact:true}).tap();
  assert.equal(await page.locator('.df-edges').isVisible(),false);
  assert.equal(await page.locator('.df-footer').isVisible(),true);
  assert.equal(await page.locator('.df-composing').textContent(),'64');
