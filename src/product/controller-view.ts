@@ -127,7 +127,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     const sample=source.poll();
     if(!sample.frames.length){
       resetPhysical();
-      setStatus(sample.status==="waiting"?"等待 Steam 手柄状态，请松开按键":sample.status==="invalid"?"Steam 手柄状态异常，请松开按键":sample.status==="multiple"?"检测到多个手柄，请使用触屏九键":"未检测到标准手柄，请按键唤醒或返回触屏九键");
+      setStatus(sample.status==="waiting"?"等待 Steam 手柄状态，请松开按键":sample.status==="invalid"?"Steam 手柄状态异常，请松开按键":sample.status==="multiple"?"检测到多个手柄，请使用触屏九键":sample.status==="unmapped"?"检测到手柄，但浏览器未提供标准映射":sample.status==="registrationFailed"?"Steam 手柄订阅失败，正在重试":"Steam 原生接口不可用，浏览器未检测到手柄");
       render();return;
     }
     // A recipient change can occur inside active() or processFrame(). Do not replay an old batch into the new field.
