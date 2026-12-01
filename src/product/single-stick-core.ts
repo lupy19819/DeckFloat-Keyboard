@@ -61,3 +61,16 @@ export function canConfirmCandidate(ticket:CandidateTicket,current:CandidateTick
   return ticket.recipient===current.recipient&&ticket.generation===current.generation&&
     ticket.page===current.page&&ticket.index===current.index&&ticket.label===current.label;
 }
+
+// QWERTY rows are not ten-column chunks: preserve the familiar staggered
+// letter order and keep Shift reachable without creating phantom keys.
+export const qwertyRows=[10,9,7] as const;
+export function alphabetMove(index:number,dir:NavDirection,shift:boolean):number{
+  const lengths=shift?[10,9,8]:[10,9,7],starts=[0,10,19];
+  const i=Math.max(0,Math.min(shift?26:25,Math.trunc(index)));
+  const row=i>=19?2:i>=10?1:0,col=i-starts[row];
+  if(dir==="left")return starts[row]+Math.max(0,col-1);
+  if(dir==="right")return starts[row]+Math.min(lengths[row]-1,col+1);
+  const r=Math.max(0,Math.min(2,row+(dir==="up"?-1:1)));
+  return starts[r]+Math.min(col,lengths[r]-1);
+}

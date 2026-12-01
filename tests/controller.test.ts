@@ -147,3 +147,16 @@ test("stale candidate rank, page, label, generation or recipient cannot commit",
   assert.equal(canConfirmCandidate(ticket,{...ticket}),true);
   for(const patch of [{recipient:2},{generation:4},{page:1},{index:2},{label:"您好"}])assert.equal(canConfirmCandidate(ticket,{...ticket,...patch}),false);
 });
+
+import {alphabetMove} from "../src/product/single-stick-core.ts";
+test("QWERTY keeps the actual 10/9/7 row grouping and all letters reachable",()=>{
+  assert.equal(alphabetMove(0,"down",false),10);
+  assert.equal(alphabetMove(10,"down",false),19);
+  assert.equal(alphabetMove(18,"down",false),25);
+  assert.equal(alphabetMove(25,"right",true),26);
+  for(const shift of [false,true]){
+    const seen=new Set([0]),queue=[0];
+    while(queue.length){const i=queue.shift()!;for(const dir of ["left","right","up","down"] as NavDirection[]){const next=alphabetMove(i,dir,shift);if(!seen.has(next)){seen.add(next);queue.push(next);}}}
+    assert.equal(seen.size,shift?27:26);
+  }
+});

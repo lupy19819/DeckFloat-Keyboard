@@ -105,7 +105,11 @@ try {
     await view.getByText("Controller ready",{exact:true}).waitFor();
     const press=async(index,axes=[0,0,0,0])=>page.evaluate(async({index,axes})=>{window.pad.axes=axes;window.pad.buttons[index]={pressed:true,value:1};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));window.pad.buttons[index]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},{index,axes});
     await press(6,[-1,0,0,0]);await press(6,[1,-1,0,0]);
-    await view.getByText("hello",{exact:true}).waitFor();
+    await view.getByText("he",{exact:true}).waitFor();
+    // hello ranks eighth for 43. Explicit expansion must expose it.
+    for(let i=0;i<4;i++)await press(15);
+    await press(0);await view.getByText("hello",{exact:true}).waitFor();
+    await press(1);await press(14);await press(14);await press(14);
     await press(0);await page.waitForFunction(()=>document.querySelector("#target").value==="he");
     await view.getByText("Controller ready",{exact:true}).waitFor();
     await press(2);await view.locator('[data-df-literal="alphabet"]').waitFor();
@@ -194,7 +198,7 @@ try {
     for(let i=0;i<4;i++)await press(15);
     await press(0);assert.equal(await surface(),"expanded");
     await press(13);await press(13);await press(13);
-    await view.locator('[data-df-kind="word"][data-df-selected="true"]').getByText("睨",{exact:true}).waitFor();
+    assert.equal(await view.locator('[data-df-kind="word"][data-df-selected="true"]').textContent(),"睨");
     await press(0);await page.waitForFunction(()=>document.querySelector("#target").value==="你睨");await ready();
     // Selected non-first Chinese candidate plus space, not silent default-first.
     await press(6,[1,0,0,0]);await ready();await press(15);await press(5);
@@ -204,14 +208,14 @@ try {
     for(let i=0;i<4;i++)await press(15);await press(0);
     for(let i=0;i<4;i++){await press(13);await ready();}
     await press(14);await ready();
-    await view.locator('[data-df-kind="word"][data-df-selected="true"]').getByText("睨",{exact:true}).waitFor();
+    assert.equal(await view.locator('[data-df-kind="word"][data-df-selected="true"]').textContent(),"睨");
     const before=await target();await press(1);assert.equal(await surface(),"text");assert.equal(await target(),before);
     await press(1);await ready();assert.equal(await target(),before);
     // Symbols, 0 and consecutive digits through normal D-pad + A.
     await page.evaluate(()=>{window.denseFixture=false;});
     await press(3);assert.equal(await surface(),"digits");
     await press(13);await press(13);await press(13);await press(15);
-    await view.locator('[data-df-kind="literal"][data-df-selected="true"]').getByText("0",{exact:true}).waitFor();
+    assert.equal(await view.locator('[data-df-kind="literal"][data-df-selected="true"]').textContent(),"0");
     await press(0);await ready();await press(0);await ready();assert.equal(await target(),before+"00");
     await press(1);await ready();assert.equal(await target(),before+"0");assert.equal(await surface(),"digits");
     await press(3);assert.equal(await surface(),"text");
@@ -220,9 +224,9 @@ try {
     await view.getByText("he",{exact:true}).waitFor();await press(5);await ready();
     assert.equal(await target(),before+"0he ");
     await press(6,[-1,0,0,0]);await press(6,[1,0,0,0]);await press(3);assert.equal(await surface(),"refine");
-    // qwertyuiop / asdfghjklz / xcvbnm; m at index 25.
-    await press(13);await press(13);for(let i=0;i<5;i++)await press(15);
-    await view.locator('[data-df-kind="literal"][data-df-selected="true"]').getByText("m",{exact:true}).waitFor();
+    // Familiar QWERTY rows: qwertyuiop / asdfghjkl / zxcvbnm.
+    await press(13);await press(13);for(let i=0;i<6;i++)await press(15);
+    assert.equal(await view.locator('[data-df-kind="literal"][data-df-selected="true"]').textContent(),"m");
     await press(0);await press(3);await press(6,[1,-1,0,0]);
     await view.getByText("home",{exact:true}).waitFor();await press(0);await ready();
     assert.equal(await target(),before+"0he home");

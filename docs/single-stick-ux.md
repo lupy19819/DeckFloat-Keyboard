@@ -1,6 +1,6 @@
 # One-stick + D-pad controller UX: implementation contract (phase 1)
 
-Baseline: RC35 hardware sources; develop 456b969c1d34843e66d21a4b7dc30541a06be696 visual iteration passed CI. Keep existing release and input transport untouched. This commit introduces only pure navigation and intent policy; it does not replace the running controller UI.
+Baseline: RC35 hardware sources; develop 456b969c1d34843e66d21a4b7dc30541a06be696 visual iteration passed CI. Keep existing release and input transport untouched. The pure intent/navigation policy is now wired into the controller view; full browser/packaging validation is still required before release.
 
 ## Interaction
 - L stick + LT: T9 codes, unchanged nine positions. D-pad horizontal: word focus. Vertical: pinyin focus, A applies disambiguation (does not commit a word); subsequent A commits selected word. No pinyin in English.
@@ -18,3 +18,7 @@ Baseline: RC35 hardware sources; develop 456b969c1d34843e66d21a4b7dc30541a06be69
 2. Render compact strip, visible pinyin focus, expanded rank-preserving grid, literal layouts; validate 300x272 and 320x280 geometry and localization.
 3. Browser simulation tests for first/late candidate, paging in both directions, B cancellation vs delete, all ten digits, continuous symbols, mixed English, language guard, space/enter, held button and session migration; keep RC35 hardware source tests.
 4. Confirm full build/regressions, then separate release with version increment. Physical ROG and Frame UX remain unverified; don't infer fatigue/accuracy from automated tests.
+
+## Integration note
+
+Controller view now uses compact ordered candidates, explicit expanded navigation, A/B, X/Y and LB utilities. English `43` ranks `he, if, here, get, her, hey, help, hello, hear`; the eighth-ranked `hello` must be tested in expanded candidates rather than assumed visible in the compact strip. Exact ABC preserves 10/9/7 QWERTY rows. Physical testing is pending.

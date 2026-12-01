@@ -5,7 +5,7 @@ import type {LinuxPadRpc} from "./linux-pad.ts";
 import {translator} from "./i18n.ts";
 import type {Locale} from "./i18n.ts";
 import {direction} from "./controller-core.ts";
-import {resolveSingleStickIntent,candidateMove,gridMove,canConfirmCandidate} from "./single-stick-core.ts";
+import {resolveSingleStickIntent,candidateMove,gridMove,canConfirmCandidate,alphabetMove} from "./single-stick-core.ts";
 import type {Physical,Surface,NavDirection,CandidateTicket} from "./single-stick-core.ts";
 import type {Context,keypad} from "./t9.ts";
 import {emptyContext,symbolPages} from "./t9.ts";
@@ -33,6 +33,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
   let wordIndex=0,spellIndex=0,focus:Focus="word",englishPage=0,pageMove:"head"|"tail"|undefined;
   let generation=0,inputEpoch=0,digitBurst=false,armed=false,buttons:boolean[]=[],selected:string|undefined,l=4,raf=0,signature="";
   let repeatKey=-1,repeatAt=0,repeatDomain="";
+  let displayedTicket:CandidateTicket|undefined;
   let spellKey="",spellCache:ReturnType<typeof spellingOptions>=[];
   const spellChoices=()=>{const key=context.preedit+"|"+!!context.canUndoSpell;if(key!==spellKey){spellKey=key;spellCache=spellingOptions(context.preedit);if(context.canUndoSpell)spellCache.unshift({label:"↶ "+local("撤销","Undo"),command:"unspell",expanded:false});}return spellCache;};
   const predictions=()=>{if(seq!==englishCache){englishCache=seq;englishMatches=predictEnglish(seq);if(/^[a-z]+$/.test(seq)&&!englishMatches.includes(seq))englishMatches=[...englishMatches,seq];}return englishMatches;};
@@ -80,8 +81,9 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
   ];
   function render(){
     const ws=words(),spells=language==="中文"&&context.preedit?spellChoices():[];
-    const next=JSON.stringify([surface,language,upper,l,armed,busy,pending,waiting,feedback,hint,seq,context.preedit,context.page,context.lastPage,context.canUndoSpell,ws,wordIndex,spellIndex,focus,englishPage,literalIndex,tabFocus,tabIndex,editing]);
+    const next=JSON.stringify([surface,language,upper,l,armed,busy,pending,waiting,feedback,hint,seq,context.preedit,context.page,context.lastPage,context.canUndoSpell,ws,wordIndex,spellIndex,focus,englishPage,literalIndex,tabFocus,tabIndex,editing,generation,inputEpoch]);
     if(signature===next)return;signature=next;
+    displayedTicket=armed&&!busy&&!waiting&&focus==="word"&&(surface==="text"||surface==="expanded")?ticket():undefined;
     element.dataset.dfSurface=surface;element.dataset.dfFocus=focus;
     modeLabel.textContent=surface==="text"||surface==="expanded"||surface==="menu"?(language==="中文"?local("中文 · 九键","Chinese · T9"):"English · T9"+(upper?" · ABC":"")):surface==="digits"?local("数字","Numbers"):surface==="symbols"?local("符号","Symbols"):surface==="refine"?local("精确补字母","Refine letters"):"ABC";
     modeHint.textContent=surface==="text"?(englishProfile?"X · T9/ABC":local("X 切换语言","X Language")):surface==="expanded"?local("全部候选","All candidates"):surface==="menu"?local("功能","Tools"):local("Y 返回文字","Y Back");
@@ -120,8 +122,17 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
         const bar=grid(3,1);style(bar,{flex:"none",height:"24px"});tabs.forEach((t,i)=>bar.append(cell(t==="digits"?"123":t==="symbols"?local("符号","Symbols"):"ABC",tabFocus&&tabIndex===i,"tab",i,surface===t)));main.append(bar);
       }
       const keys=literalKeys(),cols=literalCols(),limit=cols*(surface==="symbols"?4:4),start=Math.floor(literalIndex/limit)*limit;
-      const g=grid(cols,Math.min(4,Math.ceil((keys.length-start)/cols)));g.dataset.dfLiteral=surface;
-      for(let i=start;i<Math.min(start+limit,keys.length);i++)g.append(cell(keys[i],!tabFocus&&literalIndex===i,"literal",i));
+      const letters=surface==="alphabet"||surface==="refine";
+      const g=grid(cols,letters?3:Math.min(4,Math.ceil((keys.length-start)/cols)));g.dataset.dfLiteral=surface;
+      if(letters){
+        style(g,{gridTemplateColumns:"repeat(20,minmax(0,1fr))",columnGap:"2px"});
+        for(let i=0;i<keys.length;i++){
+          const row=i>=19?2:i>=10?1:0,col=i-(row===2?19:row===1?10:0);
+          const item=cell(keys[i],!tabFocus&&literalIndex===i,"literal",i);
+          style(item,{gridRow:String(row+1),gridColumn:(row===0?1+col*2:row===1?2+col*2:3+col*2)+" / span 2",padding:"0"});
+          g.append(item);
+        }
+      }else for(let i=start;i<Math.min(start+limit,keys.length);i++)g.append(cell(keys[i],!tabFocus&&literalIndex===i,"literal",i));
       main.append(g);
       hints.push(local("十字键 导航 · A 输入","D-pad Navigate · A Type"),local("B 删除 · Y 返回","B Delete · Y Back"));
     }
@@ -131,14 +142,14 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     fallback.disabled=busy||composing();
   }
   function setStatus(value:string){value=tr(value);if(status.textContent!==value)status.textContent=value;status.title=value;}
-  function resetPhysical(){armed=false;buttons=[];l=4;selected=undefined;digitBurst=false;repeatKey=-1;hint="";}
+  function resetPhysical(){displayedTicket=undefined;armed=false;buttons=[];l=4;selected=undefined;digitBurst=false;repeatKey=-1;hint="";}
   function resetLocal(){seq="";surface="text";menuReturn="text";literalIndex=0;tabFocus=false;resetFocus();suspend();render();}
   const suspend=()=>{inputEpoch++;source.reset();linux.active(false);inputReady=false;linuxOwner=false;missingSince=undefined;resetPhysical();};
   win.addEventListener("blur",suspend,{signal});doc.addEventListener("visibilitychange",()=>{if(doc.hidden)suspend();},{signal});
   function ticket():CandidateTicket|undefined{const word=words()[wordIndex];return word?{recipient:inputEpoch,generation,page:page(),index:wordIndex,label:word}:undefined;}
   function confirmWord(space=false){
     if(busy||waiting||focus==="more"||focus==="spell")return;
-    const t=ticket(),current=ticket();if(!t||!current||!canConfirmCandidate(t,current)){hint=local("无可确认候选","No candidate to confirm");return;}
+    const t=displayedTicket,current=ticket();if(!t||!current||!canConfirmCandidate(t,current)){hint=local("无可确认候选","No candidate to confirm");return;}
     if(language==="英文"&&seq){const value=t.label+(space?" ":"");seq="";resetFocus();surface="text";choose([value,value,false]);}
     else{surface="text";choose(["",(space?"select-space ":"select ")+t.index,true]);}
   }
@@ -156,12 +167,12 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     if(surface==="text"){
       if(dir==="up"||dir==="down"){
         if(language!=="中文")return;const opts=spellChoices();if(!opts.length)return;
-        if(focus!=="spell"){focus="spell";spellIndex=dir==="up"?opts.length-1:0;}
+        if(focus!=="spell"){focus="spell";spellIndex=0;}
         else spellIndex=Math.max(0,Math.min(opts.length-1,spellIndex+(dir==="up"?-1:1)));
       }else{
-        if(focus==="spell"){focus="word";return;}
+        if(focus==="spell")focus="word";
         if(focus==="more"){if(dir==="left")focus="word";return;}
-        if(dir==="right"&&canMore()&&wordIndex===Math.min(3,words().length-1)&&wordIndex>=0){focus="more";return;}
+        if(dir==="right"&&canMore()&&wordIndex===Math.min(Math.floor(wordIndex/4)*4+3,words().length-1)&&wordIndex>=0){focus="more";return;}
         moveWord(dir==="left"?-1:1);
       }
     }else if(surface==="expanded"){moveWord(dir==="left"?-1:dir==="right"?1:dir==="up"?-4:4);}
@@ -170,7 +181,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
       const cols=literalCols();
       if(tabFocus){if(dir==="left"||dir==="right")tabIndex=Math.max(0,Math.min(2,tabIndex+(dir==="left"?-1:1)));else if(dir==="down"){tabFocus=false;literalIndex=0;}return;}
       if(dir==="up"&&literalIndex<cols&&surface!=="refine"){tabFocus=true;return;}
-      literalIndex=gridMove(literalIndex,literalKeys().length,cols,dir);
+      literalIndex=surface==="alphabet"||surface==="refine"?alphabetMove(literalIndex,dir,surface==="alphabet"):gridMove(literalIndex,literalKeys().length,cols,dir);
     }
   }
   function confirm(){
