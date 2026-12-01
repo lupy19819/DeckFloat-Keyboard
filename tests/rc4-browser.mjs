@@ -86,7 +86,6 @@ try {
  await custom.getByRole('button',{name:'你',exact:true}).tap();
  await page.waitForFunction(()=>document.querySelector('#sideText').value==='你');
  await custom.getByRole('button',{name:'EN',exact:true}).tap();
- await custom.getByRole('button',{name:'英文全键盘'}).tap();
  await custom.getByRole('button',{name:'q',exact:true}).tap();
  await page.waitForFunction(()=>document.querySelector('#sideText').value==='你q');
  await page.evaluate(()=>{document.querySelector('#QuickAccess-Menu').remove();window.owner.MenuStore.GetOpenSideMenu=()=>0;document.querySelector('#target').focus();window.event('focus')});

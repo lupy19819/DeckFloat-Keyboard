@@ -66,6 +66,29 @@ try {
     console.log("PASS credential native silent insertion / targeted paste / beforeinput / cleanup");
   }
 
+  // English profile: works without Chinese runtime, full English controls, persistent language.
+  {
+    const page=await browser.newPage({viewport:{width:1280,height:800},hasTouch:true});
+    await loadFixture(page);
+    await page.evaluate(()=>{window.noIme=true;window.product({layout:"t9",locale:"en",interaction:"touch"});window.openKeyboard();});
+    const view=page.getByLabel("DeckFloat keypad");
+    await page.locator('.df-t9:not([aria-busy])').waitFor();
+    assert.equal(await view.locator(".df-keys").getAttribute("data-english-layout"),"t9");
+    for(const label of ["4 GHI","3 DEF"])await view.getByRole("button",{name:label,exact:true}).tap();
+    await view.getByRole("button",{name:"Expand candidates"}).tap();
+    await view.locator(".df-expanded").getByRole("button",{name:"hello",exact:true}).tap();
+    await page.waitForFunction(()=>document.querySelector("#target").value==="hello");
+    await view.getByRole("button",{name:"Switch English layout"}).tap();
+    await view.getByRole("button",{name:"q",exact:true}).tap();
+    await page.waitForFunction(()=>document.querySelector("#target").value==="helloq");
+    await view.getByRole("button",{name:"Switch English layout"}).tap();
+    assert.equal(await view.locator(".df-keys").getAttribute("data-english-layout"),"t9");
+    assert.equal(await view.getByRole("button",{name:"1 分词"}).count(),0);
+    await page.evaluate(()=>window.product({locale:"zh-CN"}));
+    await page.evaluate(()=>{window.noIme=false;window.product({locale:"zh-CN"});window.openKeyboard();});
+    await page.close();
+    console.log("PASS English profile: no Rime, T9/QWERTY switch, localized keyboard");
+  }
   // Controller integration: real panel coordinator, simulated Gamepad API and Rime fixture.
   {
     const page=await browser.newPage({viewport:{width:1280,height:800}});
@@ -426,18 +449,7 @@ try {
       await custom.getByRole("button", { name: "你", exact: true }).tap();
       await page.waitForFunction(() => document.querySelector("#target").value === "你");
       await custom.getByRole("button", { name: "EN", exact: true }).tap();
-      assert.equal(await custom.locator(".df-keys").getAttribute("data-english-layout"),"t9");
-      await custom.getByRole("button",{name:"4 GHI",exact:true}).tap();
-      await custom.getByRole("button",{name:"3 DEF",exact:true}).tap();
-      await custom.getByRole("button",{name:"hello",exact:true}).waitFor();
-      await custom.getByRole("button",{name:"help",exact:true}).waitFor();
-      await custom.getByRole("button",{name:"英文全键盘"}).tap(); // cannot discard a composition
-      assert.equal(await custom.locator(".df-keys").getAttribute("data-english-layout"),"t9");
-      await custom.getByRole("button",{name:"展开候选"}).tap();
-      await custom.locator(".df-expanded").getByRole("button",{name:"hello",exact:true}).tap();
-      await page.waitForFunction(()=>document.querySelector("#target").value==="你hello");
-      await target.evaluate(el=>{el.value="你";});
-      await custom.getByRole("button",{name:"英文全键盘"}).tap();
+      assert.equal(await custom.locator(".df-keys").getAttribute("data-english-layout"),"qwerty");
       await custom.getByRole("button", { name: "q", exact: true }).tap();
       await page.waitForFunction(() => document.querySelector("#target").value === "你q");
       await custom.getByRole("button", { name: "123", exact: true }).tap();
@@ -551,7 +563,6 @@ try {
         ["EN", "abcdefghijklmnopqrstuvwxyz"],
       ]) {
         await custom.getByRole("button", { name: mode, exact: true }).tap();
-        if(mode==="EN"&&await custom.getByRole("button",{name:"英文全键盘"}).count())await custom.getByRole("button",{name:"英文全键盘"}).tap();
         const value = await target.inputValue();
         for (const character of text) await tap(character);
         await page.waitForFunction(expected => document.querySelector("#target").value === expected, value + text);

@@ -674,7 +674,7 @@ export function createProbes(host: SteamHost, lookup?: ClassLookup) {
       }
       const previous=product;
       const sameCore=!!(session&&previous&&nextProduct&&previous.settings.enabled&&nextProduct.settings.enabled&&
-        previous.settings.layout===nextProduct.settings.layout&&previous.settings.interaction===nextProduct.settings.interaction&&previous.settings.packId===nextProduct.settings.packId&&
+        previous.settings.locale===nextProduct.settings.locale&&previous.settings.layout===nextProduct.settings.layout&&previous.settings.interaction===nextProduct.settings.interaction&&previous.settings.packId===nextProduct.settings.packId&&
         previous.settings.learning===nextProduct.settings.learning&&
         JSON.stringify(previous.settings.native)===JSON.stringify(nextProduct.settings.native)&&JSON.stringify(previous.settings.t9)===JSON.stringify(nextProduct.settings.t9)&&
         (['geometry','routing','unicode','presentation','logging'] as const).every(k=>Boolean(options[k])===Boolean(next[k])));

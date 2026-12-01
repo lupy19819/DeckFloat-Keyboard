@@ -1,3 +1,5 @@
+import { translator } from "./i18n.ts";
+import type { Locale } from "./i18n.ts";
 import { direction, transition, candidateIndex, bankStep, modeAfter, modeHoldMs, exactSlots } from "./controller-core.ts";
 import type { State } from "./controller-core.ts";
 import type { Context, keypad } from "./t9.ts";
@@ -32,7 +34,8 @@ function menu(kind:string,cells:(Entry|undefined)[]):Menu{return {kind,cells,key
 function indexed(kind:string,words:string[],offset:number,entry:(w:string,i:number)=>Entry):Menu{
   return menu(kind,Array.from({length:9},(_,j)=>{const i=candidateIndex(offset,j,words.length);return i===undefined?undefined:entry(words[i],i);}));
 }
-export function mountController(doc:Document,signal:AbortSignal,choose:Parameters<typeof keypad>[1],active:()=>boolean,touch:()=>void,dismiss?:()=>boolean){
+export function mountController(doc:Document,signal:AbortSignal,choose:Parameters<typeof keypad>[1],active:()=>boolean,touch:()=>void,dismiss?:()=>boolean,locale?:Locale){
+  const tr=translator(locale),englishProfile=locale==="en";
   const win=doc.defaultView!;
   const element=doc.createElement("div");element.dataset.dfController="true";
   Object.assign(element.style,{display:"flex",flexDirection:"column",flex:"1",minHeight:"0",gap:"5px"});
@@ -49,11 +52,11 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
   const left=grid("left"),right=grid("right");
   const help=doc.createElement("div");Object.assign(help.style,{fontSize:"11px",lineHeight:"1.35"});
   const status=doc.createElement("div");status.style.fontSize="11px";
-  const fallback=doc.createElement("button");fallback.type="button";fallback.tabIndex=-1;fallback.textContent="返回触屏九键（X）";fallback.style.minHeight="28px";
+  const fallback=doc.createElement("button");fallback.type="button";fallback.tabIndex=-1;fallback.textContent=tr("返回触屏九键（X）");fallback.style.minHeight="28px";
   bindDismissTap(fallback,signal,()=>!fallback.disabled,touch);
   element.append(preedit,grids,help,status,fallback);
   let context=emptyContext,busy=false,pending=0,waiting=false,editing=false,feedback="",l=4,r=4;
-  let language=lastLanguage,numeric=false,upper=false,symbolPage=0,spelling=false,spellBank=0,bank=0,tailPage:number|undefined;
+  let language:Language=englishProfile?"英文":lastLanguage,exactOnly=false,numeric=false,upper=false,symbolPage=0,spelling=false,spellBank=0,bank=0,tailPage:number|undefined;
   let seq="",englishBank=0,englishCache="",englishMatches:string[]=[],suppressLeft:number|undefined,centerExact=false;
   let digitBurst=false,directBurst=false,hint="",modeStart:number|undefined,locked:Menu|undefined,blockedRight=false;
   let spellCacheKey="",spellCache:ReturnType<typeof spellingOptions>=[];
@@ -81,28 +84,29 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
   let machine:State={armed:false,buttons:[],action:null},selected:string|undefined,raf=0,signature="";
   function render(){
     const visible=locked??currentMenu();
-    const next=JSON.stringify([visible.key,context.preedit,context.page,l,r,feedback,waiting,busy,editing,language,numeric,upper,seq,symbolPage,blockedRight]);
+    const next=JSON.stringify([visible.key,context.preedit,context.page,l,r,feedback,waiting,busy,editing,language,numeric,upper,seq,symbolPage,blockedRight,exactOnly]);
     if(signature===next)return;signature=next;
     const mode=numeric?"数字":language;
-    preedit.textContent=(feedback||context.preedit||seq||"手柄输入 · "+mode)+(language==="英文"&&!numeric?(upper?" · 大写":" · 小写"):"")+" · "+visible.kind;
-    if(seq&&!predictions().length&&!locked)preedit.textContent+=" · 无匹配，LB 修正";
-    help.textContent="LT "+(numeric?"数字":"编码")+" · RT "+(numeric?"0/符号":"确认")+" · →短按中英 / 长按数字 · ↑↓翻页 · ←"+(language==="中文"?"拼音":"大小写")+" · LB删除 · RB空格 · A回车 · B取消 · Y粘贴";
+    preedit.textContent=(feedback||context.preedit||seq||tr("手柄输入 · ")+tr(mode))+(language==="英文"&&!numeric?tr(upper?" · 大写":" · 小写"):"")+" · "+tr(visible.kind)+(exactOnly&&!numeric?" · ABC":"");
+    if(seq&&!predictions().length&&!locked)preedit.textContent+=tr(" · 无匹配，LB 修正");
+    help.textContent=englishProfile?"LT code/number · RT select · → tap T9/ABC, hold numbers · ↑↓ pages · ← case · LB delete · RB space · A Enter · B cancel · Y paste · L3 JKL":"LT "+(numeric?"数字":"编码")+" · RT "+(numeric?"0/符号":"确认")+" · →短按中英 / 长按数字 · ↑↓翻页 · ←"+(language==="中文"?"拼音":"大小写")+" · LB删除 · RB空格 · A回车 · B取消 · Y粘贴";
     for(let j=0;j<9;j++){
       left[j].textContent=numeric?String(j+1):language==="中文"?labels[j]:j===0?"1":englishGroups[j].toUpperCase();
-      right[j].textContent=visible.cells[j]?.label??"";
+      right[j].textContent=visible.cells[j]?.kind==="command"&&visible.cells[j]?.value==="retry"?tr("重试"):visible.cells[j]?.label??"";
       left[j].style.borderColor=j===l?"#91c8e4":"transparent";
       right[j].style.borderColor=j===r&&!blockedRight?"#91c8e4":"transparent";
     }
     fallback.disabled=busy||composing();
   }
-  function setStatus(value:string){if(status.textContent!==value)status.textContent=value;}
+  function setStatus(value:string){value=tr(value);if(status.textContent!==value)status.textContent=value;}
   function unlock(){locked=undefined;blockedRight=r!==4;}
   function resetPhysical(){machine={armed:false,buttons:[],action:null};l=r=4;selected=undefined;digitBurst=directBurst=false;hint="";modeStart=undefined;locked=undefined;blockedRight=false;suppressLeft=undefined;centerExact=false;}
   function resetLocal(){seq="";englishBank=0;symbolPage=0;spelling=false;spellBank=0;bank=0;tailPage=undefined;resetPhysical();render();}
   function changeMode(elapsed:number){
     if(composing()||busy){hint="请先选词或清空";return;}
     const next=modeAfter(language,numeric,elapsed);
-    language=next.language;lastLanguage=language;numeric=next.numeric;symbolPage=0;englishBank=0;spelling=false;centerExact=false;suppressLeft=l;unlock();
+    if(englishProfile&&!numeric&&elapsed<modeHoldMs){exactOnly=!exactOnly;}else numeric=next.numeric;
+    if(!englishProfile){language=next.language;lastLanguage=language;}symbolPage=0;englishBank=0;spelling=false;centerExact=false;suppressLeft=l;unlock();
   }
   function queueLiteral(value:string){if(pending>=24){hint="输入队列已满";return false;}directBurst=true;choose([value,value,false]);return true;}
   function select(entry:Entry){
@@ -142,7 +146,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
       // A numeric LT stroke does not change the right menu: preserve the other hand.
       if(!numeric){unlock();centerExact=false;symbolPage=0;}
       if(numeric)queueLiteral(String(l+1));
-      else if(language==="英文"){if(l!==0&&seq.length<48){seq+=String(l+1);englishBank=0;suppressLeft=l;}else if(l===0)hint="1 不参与英文编码";}
+      else if(language==="英文"){if(exactOnly){hint="Use RT to select exact letters";suppressLeft=undefined;}else if(l!==0&&seq.length<48){seq+=String(l+1);englishBank=0;suppressLeft=l;}else if(l===0)hint="1 不参与英文编码";}
       else if(pending>=24)hint="输入队列已满";
       else {spelling=false;spellBank=0;digitBurst=true;choose(["",String(l+1),true]);}
     }

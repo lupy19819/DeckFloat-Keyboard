@@ -1,3 +1,4 @@
+import { translator } from "./i18n.ts";
 import { bindGeometry, makeEdges } from "./geometry.ts";
 import { measureSidebars, openMenu } from "../adapters/steam/sidebars.ts";
 import { peelInPageBackdrop, mountWindowOverlay } from "../adapters/steam/presentation.ts";
@@ -128,18 +129,21 @@ const styles = `
 `;
 
 export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, product: Product,
-    status: (status: string) => void,
+    reportStatus: (status: string) => void,
     trace: (event: "gamepad" | "keyAudit" | "rimeInit" | "rimeStop" | "productFallback" | "productSubmit" | "compositionReset" | "backdrop",
       result: number, metrics?: number[]) => void, lookup?:ClassLookup, transferred?:CompositionSession, dismiss?:()=>boolean) {
+  const tr=translator(product.settings.locale),englishProfile=product.settings.locale==="en";
+  const status=(message:string)=>reportStatus(tr(message));
   const doc = root.ownerDocument;
   const nav = root.closest('[id="virtual keyboard"]');
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const style = doc.createElement("style");
-  const edges = makeEdges(doc);
+  const edges = makeEdges(doc,product.settings.locale);
   const shell = doc.createElement("div");
   const properties = ["x", "y", "w", "h", "sx", "sy"];
-  const shared=transferred??new CompositionSession(product.ime);
+  const localIme:Ime={open:async()=>({status:"ready",token:"english-local"}),close:async()=>({status:"closed"}),cancel:async()=>({status:"closed"}),action:async(_token,command)=>({status:"ready",context:{...emptyContext,ok:command!=="back"&&command!=="space"}})};
+  const shared=transferred??new CompositionSession(englishProfile?localIme:product.ime);
   let startupTimer: number | undefined;
   let auditFrame: number | undefined;
   const win = doc.defaultView!;
@@ -379,7 +383,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           });
       };
       const keyUI = keypad(doc, chooseKey, () => product.useNative(), signal, () => { if (custom) auditCustom(); },shared.mode,
-        {dismiss:typeof owner.VirtualKeyboardManager?.SetVirtualKeyboardHidden==="function"?dismiss:undefined,editing:product.editing,setEditing:product.setEditing});
+        {dismiss:typeof owner.VirtualKeyboardManager?.SetVirtualKeyboardHidden==="function"?dismiss:undefined,editing:product.editing,setEditing:product.setEditing,locale:product.settings.locale});
 
       controllerView = experimental ? mountController(doc, signal, chooseKey, () => {
         if(!custom||stopped||target.sensitive())return false;
@@ -388,9 +392,9 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         if(!next)return false;
         if(controllerTarget&&!target.sameRecipient(controllerTarget,next))controllerView?.resetLocal();
         controllerTarget=next;return true;
-      }, () => product.useTouch?.(), dismiss) : undefined;
+      }, () => product.useTouch?.(), dismiss,product.settings.locale) : undefined;
       captureMode=()=>{shared.mode=keyUI.modeState();};
-      shared.notify=()=>{if(!stopped) { const ctx=shared.clearComposition?emptyContext:shared.context; const feedback=shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice; keyUI.update(ctx,shared.pending>0,feedback,Boolean(shared.pendingText)); controllerView?.update(ctx,shared.pending,feedback,Boolean(shared.pendingText)); }};
+      shared.notify=()=>{if(!stopped) { const ctx=shared.clearComposition?emptyContext:shared.context; const feedback=shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice; keyUI.update(ctx,shared.pending>0,tr(feedback),Boolean(shared.pendingText)); controllerView?.update(ctx,shared.pending,tr(feedback),Boolean(shared.pendingText)); }};
       shared.fail=reason=>fallback(reason);
       doc.addEventListener("pointerdown", event => {
         if (custom && !event.composedPath().includes(shell)) invalidate();
@@ -413,12 +417,12 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
           }
           shared.startupOwner = Array.from(win.crypto.getRandomValues(new Uint8Array(16)),
             byte => byte.toString(16).padStart(2, "0")).join("");
-          const result = await product.ime.open(product.settings.learning, shared.startupOwner, pack.id);
+          const result = await shared.ime.open(product.settings.learning, shared.startupOwner, pack.id);
           if (startupTimer !== undefined) win.clearTimeout(startupTimer);
           measure(result.status === "ready" && !result.token ? "failed" : result.status);
           if (result.stopped) trace("rimeStop", 2);
           if (stopped) {
-            if (result.token) observeStop(product.ime.close(result.token));
+            if (result.token) observeStop(shared.ime.close(result.token));
             return;
           }
           if (result.status !== "ready" || !result.token) {
@@ -445,11 +449,11 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       loading.className = "df-starting";
       loading.setAttribute("role", "status");
       const message = doc.createElement("span");
-      message.textContent = "正在准备输入法…";
+      message.textContent = tr("正在准备输入法…");
       const nativeButton = doc.createElement("button");
       nativeButton.type = "button";
       nativeButton.tabIndex = -1;
-      nativeButton.textContent = "使用原生键盘";
+      nativeButton.textContent = tr("使用原生键盘");
       nativeButton.addEventListener("click", event => {
         if (event.isTrusted) fallback("init");
       }, { signal });
@@ -459,10 +463,10 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         return { release, invalidate, handoff, appearance, syncBackdrop, setEditing };
       }
       shell.className = "df-t9";
-      shell.setAttribute("aria-label", "DeckFloat 九键");
+      shell.setAttribute("aria-label", tr("DeckFloat 九键"));
       // Layout editing replaces the bottom mode row, retaining the composing and candidate rows.
       // Attach both once; switching the edit tools does not rebuild the IME.
-      const done=doc.createElement("button");done.type="button";done.tabIndex=-1;done.textContent="完成";done.className="df-edit-done";
+      const done=doc.createElement("button");done.type="button";done.tabIndex=-1;done.textContent=tr("完成");done.className="df-edit-done";
       let donePress:{id:number;x:number;y:number}|undefined;
       done.addEventListener("pointerdown",e=>{if(e.isTrusted&&e.isPrimary&&e.button===0)donePress={id:e.pointerId,x:e.clientX,y:e.clientY};},{signal});
       done.addEventListener("pointercancel",()=>{donePress=undefined;},{signal});

@@ -1,3 +1,5 @@
+import { translator } from "./i18n.ts";
+import type { Locale } from "./i18n.ts";
 import { clamp } from "../layout/geometry.ts";
 import { avoidSidebars } from "./avoidance.ts";
 import type { Rect } from "./avoidance.ts";
@@ -95,7 +97,8 @@ export function bindGeometry(options: {
   return paintSettled();
 }
 
-export function makeEdges(doc: Document) {
+export function makeEdges(doc: Document,locale?:Locale) {
+  const tr=translator(locale);
   const controls = doc.createElement("div");
   controls.className = "df-edges";
   for (const [edge, label] of [["move", "拖动"], ["width", "调宽"], ["height", "调高"]]) {
@@ -103,7 +106,7 @@ export function makeEdges(doc: Document) {
     button.type = "button";
     button.tabIndex = -1;
     button.dataset.dfEdge = edge;
-    button.textContent = label;
+    button.textContent = tr(label);
     controls.append(button);
   }
   return controls;
