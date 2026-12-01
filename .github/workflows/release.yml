@@ -23,6 +23,16 @@ jobs:
       - run: pnpm build
       - run: pnpm test
       - run: CHROME_PATH="$(pnpm exec node -p 'require("playwright-core").chromium.executablePath()')" pnpm test:rc4
+      - name: Verify real shipped Rime candidate menu
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --location --retry 2 --max-time 180 -o "$tmp/runtime.tar.gz" https://github.com/lupy19819/DeckFloat-Keyboard/releases/download/language-zh-Hans-t9-v1/DeckFloat_Runtime.tar.gz
+          echo "5e95b6f45b86bf64b0938bce2c7fa521d1c3fd6f8c030b2b955a6f12059412d3  $tmp/runtime.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/runtime.tar.gz" -C "$tmp"
+          python3 tests/rc23-real.py "$tmp/t9-runtime"
       - run: python3 scripts/package.py
       - run: |
           version=$(node -p "require('./package.json').version")

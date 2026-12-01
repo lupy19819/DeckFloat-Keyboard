@@ -369,6 +369,23 @@ try {
  assert.equal(await expanded.isVisible(),false);
  await page.evaluate(()=>{window.spellFixture=false;});
  console.log('PASS RC21 expanded spelling rail, paging, selection, undo, collapse and commit');
+ // RC23: twelve short candidates fit the existing panel with paging outside the grid.
+ await page.evaluate(()=>{window.denseFixture=true;document.querySelector('#target').value='';});
+ await page.getByRole('button',{name:'6 MNO',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('.df-composing')?.textContent==='64');
+ await page.getByRole('button',{name:'展开候选',exact:true}).tap();
+ assert.equal(await expanded.locator(':scope > button').count(),12);
+ assert.equal(await page.locator('.df-candidates .df-page-next').count(),1);
+ const visible=await expanded.evaluate(el=>{
+   const rect=el.getBoundingClientRect();
+   return [...el.children].every(btn=>{const r=btn.getBoundingClientRect();return r.top>=rect.top-1&&r.bottom<=rect.bottom+1&&r.left>=rect.left-1&&r.right<=rect.right+1;});
+ });
+ assert.equal(visible,true);
+ await expanded.getByRole('button',{name:'霓',exact:true}).tap();
+ await page.waitForFunction(()=>document.querySelector('#target').value==='霓');
+ assert.equal(await page.evaluate(()=>window.imeCommands.at(-1)[1]),'select 11');
+ await page.evaluate(()=>{window.denseFixture=false;});
+ console.log('PASS RC23 twelve visible short candidates, compact paging, exact twelfth candidate selection');
  // RC22: actual close request (not Enter) and in-place editing menu.
  await page.evaluate(()=>{
    window.hideCount=0;

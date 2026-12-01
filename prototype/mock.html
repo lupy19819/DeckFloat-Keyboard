@@ -112,7 +112,12 @@
             if(command==="next") Object.assign(context,{preedit:"wo\'636",candidates:["我门"],page:1,lastPage:true});
             if(command==="prev") Object.assign(context,{preedit:"wo\'636",candidates:["我们","我呢","我么","我哦","我"],lastPage:false});
           }
-          if (command.startsWith("select")) context.commit = window.spellFixture ? "我们" : "你";
+          if (window.denseFixture) {
+            const words=["你","泥","呢","拟","妮","尼","逆","倪","腻","匿","溺","霓"];
+            if (/^[2-9]$/.test(command)||command==="prev") Object.assign(context,{preedit:"64",candidates:words,lastPage:false});
+            if(command==="next")Object.assign(context,{preedit:"64",candidates:["你好"],page:1,lastPage:true});
+            if(command.startsWith("select "))context.commit=words[Number(command.slice(7))];
+          } else if (command.startsWith("select")) context.commit = window.spellFixture ? "我们" : "你";
           if (command === "back" || command === "space") context.ok = false;
           return { status: "ready", context };
         }

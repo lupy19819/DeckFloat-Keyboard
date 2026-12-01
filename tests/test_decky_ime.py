@@ -37,6 +37,7 @@ class TestRimeChild(unittest.IsolatedAsyncioTestCase):
                 first = await service.open(False)
                 self.assertEqual(first["status"], "ready")
                 self.assertIn("enable_user_dict: false", (base / "t9-private-rc2" / "t9.custom.yaml").read_text())
+                self.assertIn("menu/page_size: 12", (base / "t9-private-rc2" / "t9.custom.yaml").read_text())
                 second = await service.open(True)
                 self.assertEqual(second["status"], "ready")
                 self.assertTrue((base / "t9-learning-rc2" / "t9.custom.yaml").exists())

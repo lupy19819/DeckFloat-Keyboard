@@ -266,10 +266,17 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
           word.title = label;
           if (index === 0) word.classList.add("df-first");
           if (!expanded) words.append(word);
-          if (expanded) { const item = button(label, () => { if (!busy) choose(["", "select " + index, true]); }); item.title = label; if(index===0)item.classList.add("df-first"); expandedArea.append(item); }
+          if (expanded) {
+            const item = button(label, () => { if (!busy) choose(["", "select " + index, true]); });
+            item.title = label;
+            const length=Array.from(label).reduce((n,ch)=>n+(/[\x00-\x7f]/.test(ch)?.55:1),0);
+            item.style.gridColumn="span "+(length>7?4:length>3?2:1);
+            if(index===0)item.classList.add("df-first");
+            expandedArea.append(item);
+          }
         });
       } else { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = chineseMode ? (state.preedit ? "请选择拼音" : "输入拼音后选词") : "直接输入"; words.append(hint); }
-      if (expanded) { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = "更多候选 · 第 " + (state.page + 1) + " 页"; words.append(hint); }
+      if (expanded) { const hint = doc.createElement("span"); hint.className = "df-hint"; hint.textContent = "更多候选"; words.append(hint); }
       if (mode === "符" && !awaiting) {
         for (const [index,category] of symbolCategories.entries()) {
           const tab=button(["中文","英文","更多"][index],()=>{
@@ -281,17 +288,24 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
           tab.setAttribute("aria-pressed",String(symbolPage===index));
           candidate.append(tab);
         }
-      } else candidate.append(words, more);
-      if (expanded) {
-        const paging = doc.createElement("div"); paging.className = "df-pages";
-        const prev = button("上一页", () => { if (!busy) choose(["", "prev", true]); }); prev.disabled = state.page === 0;
-        const next = button("下一页", () => { if (!busy) choose(["", "next", true]); }); next.disabled = state.lastPage;
-        const page = doc.createElement("span"); page.textContent = String(state.page + 1);
-        paging.append(prev, page, next); expandedArea.append(paging);
+      } else {
+        candidate.append(words);
+        if (expanded) {
+          const prev = button("‹", () => { if (!busy) choose(["", "prev", true]); });
+          prev.setAttribute("aria-label","上一页");prev.className="df-page-prev";
+          const next = button("›", () => { if (!busy) choose(["", "next", true]); });
+          next.setAttribute("aria-label","下一页");next.className="df-page-next";
+          const page = doc.createElement("span"); page.className="df-page-number";page.textContent=String(state.page+1);
+          candidate.append(prev,page,next);
+        }
+        candidate.append(more);
       }
     }
     for (const word of candidate.querySelectorAll<HTMLButtonElement>(".df-words button")) word.disabled = busy;
     for (const word of expandedArea.querySelectorAll<HTMLButtonElement>(":scope > button")) word.disabled = busy;
+    const prev=candidate.querySelector<HTMLButtonElement>(".df-page-prev"),next=candidate.querySelector<HTMLButtonElement>(".df-page-next");
+    if(prev)prev.disabled=busy||state.page===0;
+    if(next)next.disabled=busy||state.lastPage;
   }
 
   drawKeys();
