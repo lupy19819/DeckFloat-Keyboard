@@ -26,10 +26,13 @@ export function controllerSource(win:Window,signal:AbortSignal,input?:SteamInput
   let started=win.performance.now(),generation=0;
   let registration:{unregister():void}|undefined;
   // The keyboard can live in a separate CEF window. Prefer its own SteamClient.
-  let local:SteamInputSource|undefined;
-  try{local=(win as Window & {SteamClient?:{Input?:SteamInputSource}}).SteamClient?.Input;}catch{}
-  const candidates=[...new Set([local,input])].filter((s):s is SteamInputSource=>!!s&&typeof s.RegisterForControllerStateChanges==="function");
-  let nextCandidate=0;
+  let candidates:SteamInputSource[]=[],nextCandidate=0,attemptedAt=win.performance.now(),failed=0;
+  function discover(){
+    let local:SteamInputSource|undefined;
+    try{local=(win as Window & {SteamClient?:{Input?:SteamInputSource}}).SteamClient?.Input;}catch{}
+    candidates=[...new Set([local,input])].filter((s):s is SteamInputSource=>!!s&&typeof s.RegisterForControllerStateChanges==="function");
+    nextCandidate=0;failed=0;attemptedAt=win.performance.now();
+  }
   function unsubscribe(){
     generation++;registered=false;
     try{registration?.unregister();}catch{}
@@ -55,14 +58,14 @@ export function controllerSource(win:Window,signal:AbortSignal,input?:SteamInput
         });
         if(registration&&typeof registration.unregister==="function"){registered=true;return;}
       }catch{}
-      unsubscribe();pending=[];latest=undefined;invalid=false;
+      failed++;unsubscribe();pending=[];latest=undefined;invalid=false;
     }
   }
-  subscribeNext();
+  discover();subscribeNext();
   signal.addEventListener("abort",()=>{closed=true;pending=[];latest=undefined;unsubscribe();},{once:true});
   return {
     reset(){pending=[];latest=undefined;invalid=false;source=undefined;},
-    poll():{frames:PadFrame[];status:"steam"|"browser"|"waiting"|"multiple"|"invalid"|"missing"}{
+    poll():{frames:PadFrame[];status:"steam"|"browser"|"waiting"|"multiple"|"invalid"|"missing"|"unmapped"|"registrationFailed"}{
       if(invalid){
         invalid=false;pending=[];latest=undefined;source=undefined;
         // A broken native stream must not starve a working browser controller.
@@ -81,7 +84,17 @@ export function controllerSource(win:Window,signal:AbortSignal,input?:SteamInput
       const pads=browserFrames(win);
       if(pads.length===1){source="browser";return {frames:pads,status:"browser"};}
       if(source==="browser")source=undefined;
-      return {frames:[],status:pads.length>1?"multiple":registered?"waiting":"missing"};
+      if(pads.length>1)return {frames:[],status:"multiple"};
+      // SteamClient may be injected after the panel has mounted. Retry only
+      // while there is no usable source; keep the last live subscription intact.
+      if(!registered&&win.performance.now()-attemptedAt>=3000){
+        discover();subscribeNext();
+        if(latest&&!invalid){source="steam";const frames=pending;pending=[];return {frames:frames.length?frames:[latest],status:"steam"};}
+      }
+      if(registered)return {frames:[],status:"waiting"};
+      let raw=false;
+      try{raw=Array.from(win.navigator.getGamepads?.()??[]).some(p=>!!p&&p.connected);}catch{}
+      return {frames:[],status:raw?"unmapped":failed?"registrationFailed":"missing"};
     }
   };
 }
