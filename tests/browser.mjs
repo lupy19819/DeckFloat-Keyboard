@@ -116,6 +116,35 @@ try {
     await page.close();
     console.log("PASS English controller profile: no Rime, English-only UI and T9/ABC");
   }
+  // A native batch must not replay input after the receiving session changes.
+  {
+    const page=await browser.newPage({viewport:{width:1280,height:800}});
+    await loadFixture(page);
+    await page.evaluate(()=>{
+      const {mountController}=window.__dfRequire("src/product/controller-view.ts");
+      Object.defineProperty(navigator,"getGamepads",{configurable:true,value:()=>[]});
+      window.sessionCommits=[];
+      window.sessionAbort=new AbortController();
+      let view;
+      const source={RegisterForControllerStateChanges(cb){window.sessionPad=cb;return {unregister(){}};}};
+      view=mountController(document,window.sessionAbort.signal,value=>{
+        window.sessionCommits.push(value);
+        if(window.sessionCommits.length===1)view.resetLocal();
+      },()=>true,()=>{},undefined,"en",source);
+      document.body.append(view.element);
+    });
+    const send=async(masks)=>page.evaluate(async masks=>{
+      window.sessionPad(masks.map(mask=>({unControllerIndex:0,ulButtons:mask,sLeftStickX:0,sLeftStickY:0,sRightStickX:0,sRightStickY:0})));
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    },masks);
+    await send([0,1,0,1,0]);
+    assert.equal(await page.evaluate(()=>window.sessionCommits.length),1);
+    await send([0,1,0]);
+    assert.equal(await page.evaluate(()=>window.sessionCommits.length),2);
+    await page.evaluate(()=>window.sessionAbort.abort());
+    await page.close();
+    console.log("PASS native batch isolation after receiving-session reset");
+  }
   // Steam native input integration: browser gamepad unavailable, native state callback supplies both sticks and buttons.
   {
     const page=await browser.newPage({viewport:{width:1280,height:800}});
