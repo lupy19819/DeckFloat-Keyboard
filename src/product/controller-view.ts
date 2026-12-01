@@ -74,6 +74,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
       if(seq)return indexed("英文候选",predictions(),englishBank,w=>({label:cased(w),kind:"word",value:cased(w)}));
       return menu("字母与符号",pages()[symbolPage].map((x,i)=>symbolPage===0&&[1,3,5].includes(i)?{label:cased(x),kind:"letter",value:cased(x)}:literal(x)));
     }
+    if(busy&&digitBurst&&!context.preedit)return menu("正在计算候选",Array(9).fill(undefined));
     if(context.preedit)return indexed("中文候选",context.candidates,bank,(w,i)=>({label:w,kind:"command",value:"select "+i}));
     return menu("常用符号",pages()[symbolPage].map(literal));
   }
