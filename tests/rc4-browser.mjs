@@ -446,15 +446,19 @@ try {
  await page.evaluate(()=>{
    const r=document.querySelector('.df-hide').getBoundingClientRect();
    const under=document.createElement('button');under.id='closeUnder';under.textContent='下层按钮';
-   under.style.cssText='position:fixed;z-index:5999;left:'+r.left+'px;top:'+r.top+'px;width:'+r.width+'px;height:'+r.height+'px';
+   under.style.cssText='position:fixed;z-index:0;left:'+r.left+'px;top:'+r.top+'px;width:'+r.width+'px;height:'+r.height+'px';
    window.underEvents=[];window.closeOrder=[];
    for(const name of ['pointerdown','pointerup','touchstart','touchend','mousedown','mouseup','click'])under.addEventListener(name,()=>window.underEvents.push(name));
-   document.body.append(under);
+   document.body.insertBefore(under,document.querySelector('#layer'));
    for(const name of ['pointerup','touchend','mouseup','click'])window.addEventListener(name,e=>{
      if(e.composedPath().some(n=>n?.classList?.contains('df-hide')))window.closeOrder.push(name);
    },{capture:true});
    window.owner.VirtualKeyboardManager.SetVirtualKeyboardHidden=()=>{window.closeOrder.push('hide');window.hideCount++;window.closeKeyboard({retain:true});};
  });
+ assert.equal(await page.evaluate(()=>{
+   const b=document.querySelector('.df-hide'),r=b.getBoundingClientRect();
+   return b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+ }),true,'test fixture must really be below the keyboard');
  await page.getByRole('button',{name:'收起键盘',exact:true}).tap();
  await page.locator('.df-t9').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>window.hideCount),1);
@@ -468,6 +472,7 @@ try {
  if(closeOrder.includes('click'))assert.ok(closeOrder.indexOf('hide')>closeOrder.indexOf('click'),JSON.stringify(closeOrder));
  assert.deepEqual(await page.evaluate(()=>window.underEvents),[]);
  // No invisible shield may prevent a deliberate next tap.
+ assert.equal(await page.evaluate(()=>{const b=document.querySelector('#closeUnder'),r=b.getBoundingClientRect();return b.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));}),true,'underlying button must be reachable after dismissal');
  await page.locator('#closeUnder').tap();
  assert.ok((await page.evaluate(()=>window.underEvents)).includes('click'));
  await page.evaluate(()=>{document.querySelector('#closeUnder').remove();window.openKeyboard();});
@@ -483,7 +488,8 @@ try {
  await page.locator('.df-t9').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>window.hideCount),2);
  const fallbackOrder=await page.evaluate(()=>window.closeOrder);
- assert.ok(fallbackOrder.indexOf('hide')>fallbackOrder.indexOf('touchend'),JSON.stringify(fallbackOrder));
+ assert.ok(fallbackOrder.includes('touchend')&&fallbackOrder.indexOf('hide')>fallbackOrder.indexOf('touchend'),JSON.stringify(fallbackOrder));
+ assert.ok(!fallbackOrder.includes('click'),JSON.stringify(fallbackOrder));
  console.log('PASS RC25 close gesture drained before native hide; underlying touch/click untouched, next tap works, pointer-only fallback');
  console.log('PASS RC22 direct native dismissal without Enter, fresh reopen, in-place geometry controls and composition preservation');
  await page.evaluate(()=>{window.probes.stop();});
