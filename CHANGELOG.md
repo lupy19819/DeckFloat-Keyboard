@@ -1,3 +1,8 @@
+## v0.1.27-m1-rc.26
+
+- 新增可选手柄原生输入模式，共用现有 Rime 中文九键语言包、用户词频及 Steam 文字提交接口。保留原生和触屏九键模式；旧设置不变。
+- Experimental dual-stick controller mode. Existing keyboard modes, resources and updater preserved. SteamOS device input compatibility is not yet verified.
+
 ## v0.1.13-m1-rc.12
 
 - First-party language resource catalog, online install/update, progress and protected uninstall; retain legacy runtime and personal data.

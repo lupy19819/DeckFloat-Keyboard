@@ -66,6 +66,37 @@ try {
     console.log("PASS credential native silent insertion / targeted paste / beforeinput / cleanup");
   }
 
+  // Controller integration: real panel coordinator, simulated Gamepad API and Rime fixture.
+  {
+    const page=await browser.newPage({viewport:{width:1280,height:800}});
+    const errors=[];page.on("pageerror",e=>errors.push(e.message));
+    await loadFixture(page);
+    await page.evaluate(()=>{
+      window.pad={index:0,connected:true,mapping:"standard",axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
+      Object.defineProperty(navigator,"getGamepads",{configurable:true,value:()=>[window.pad]});
+      window.product({layout:"t9",interaction:"controller"});window.openKeyboard();
+    });
+    const view=page.locator(".df-t9").filter({hasText:"LT 编码"});
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    async function press(index,axes=[0,0,0,0]){
+      await page.evaluate(async ({index,axes})=>{window.pad.axes=axes;window.pad.buttons[index]={pressed:true,value:1};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));window.pad.buttons[index]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},{index,axes});
+    }
+    await press(6,[1,0,0,0]);
+    await page.waitForFunction(()=>window.imeCommands.some(([,cmd])=>cmd==="6"));
+    await view.getByText("你",{exact:true}).waitFor();
+    await press(7);
+    await page.waitForFunction(()=>window.calls.some(([v])=>v==="你"));
+    assert.equal(await page.locator("#target").inputValue(),"你");
+    await press(2);
+    await page.locator(".df-keys").waitFor();
+    assert.equal(await view.count(),0);
+    await page.evaluate(()=>window.product({layout:"native",interaction:"touch"}));
+    await page.locator("[data-df-native]").waitFor();
+    await page.evaluate(()=>window.probes.stop());
+    assert.deepEqual(errors,[]);
+    await page.close();
+    console.log("PASS controller mode: axis + LT / RT / text target / touch and native switching");
+  }
   for (const [width, height] of [[1920, 1080], [1600, 900], [1280, 800]]) {
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
     const exceptions = [];

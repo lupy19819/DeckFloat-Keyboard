@@ -89,7 +89,8 @@
         config[config.layout] = frame;
         saveSettings(localStorage, config);
       },
-      useNative() { window.product({layout: "native"}, editing); },
+      useNative() { window.product({layout: "native",interaction:"touch"}, editing); },
+      useTouch() { window.product({layout:"t9",interaction:"touch"},editing); },
       setEditing(value) {window.product({},value);},
       ime: {
         open: async (_learning, owner) => {

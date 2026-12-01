@@ -47,7 +47,7 @@ export function loadSettings(storage: Pick<Storage, "getItem">): Settings {
       const layout = raw.layout === "t9" ? "t9" : "native";
       const pack = packForLayout(layout, raw.packId);
       return {
-        enabled: raw.enabled === true, layout, interaction: layout === "t9" && raw.interaction === "controller" ? "controller" : "touch", learning: raw.learning === true,
+        enabled: raw.enabled === true, layout, ...(layout === "t9" && raw.interaction === "controller" ? {interaction: "controller" as const} : raw.interaction === "touch" ? {interaction: "touch" as const} : {}), learning: raw.learning === true,
         // Older versions persisted the default 55 without tracking whether it
         // was manually chosen. Migrate that value once; retain other custom values.
         opacity: raw.appearanceVersion !== appearanceVersion && raw.opacity === 55 ? defaultOpacity : (typeof raw.opacity === "number" && Number.isFinite(raw.opacity) ? clamp(raw.opacity,20,100) : defaultOpacity),
