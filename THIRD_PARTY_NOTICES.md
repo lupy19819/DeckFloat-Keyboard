@@ -9,3 +9,8 @@
 - M1 单独的本地运行时归档含 rime-ice 固定源码与词库许可证、Debian 12 库许可和来源清单。归档适用于本地验收。
 - RC.2 的拼音音节清单与排序取自同一 rime-ice 版本的 `8105.dict.yaml`，保留原始数据、GPL-3.0-only 许可及再生成脚本 `scripts/generate-syllables.py`。拼音数据的上游许可不因项目代码许可而改变。该数据不是中文词组的替代词库；实际候选仍由原有 Rime 引擎生成。
 - RC.2 离线构建备用脚本复用 RC.1 已打包的 @decky/api 1.1.3 接入桥；原许可证及对应源码仍随包提供。未执行联网 Rollup 构建。
+
+
+## English frequency data
+
+`src/product/english-words.ts` contains 46717 unique ASCII-letter-only entries filtered from [FrequencyWords 2018 English 50k](https://github.com/hermitdave/FrequencyWords/blob/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/en/en_50k.txt), by Hermit Dave, derived from OpenSubtitles. Original frequency order retained; counts and other tokens removed. The data and its adapted list are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This applies to the data, not the independently authored plugin code. Source and license remain in the distributed notices. No external request is required at runtime.

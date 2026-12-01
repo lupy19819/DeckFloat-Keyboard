@@ -111,21 +111,27 @@ try {
     await press(7);
     await page.waitForFunction(()=>window.imeCommands.some(([,cmd])=>cmd.startsWith("spell ")));
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(15); // English exact
-    await press(6,[0,-1,0,0]);await press(7);
-    await page.waitForFunction(()=>window.calls.some(([v])=>v==="a"));
+    // Chinese idle: direct slash, without entering a symbol mode.
+    await press(7,[0,0,1,0]);await page.waitForFunction(()=>window.calls.some(([v])=>v==="/"));
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(15); // digits
-    await press(6,[-1,-1,0,0]);await press(7,[0,0,-1,-1]);
-    await page.waitForFunction(()=>window.calls.some(([v])=>v==="0"));
+    await press(15); // English short
+    await press(7,[0,0,-1,0]);await page.waitForFunction(()=>window.calls.some(([v])=>v==="j"));
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(15); // symbols, English page (.,?!  :;'"  /\\@#)
-    await press(6,[1,-1,0,0]);await press(7);
-    await page.waitForFunction(()=>window.calls.some(([v])=>v==="/"));
+    await press(7,[-1,1,1,0]);await page.waitForFunction(()=>window.calls.some(([v])=>v==="r"));
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
-    await press(7,[0,0,-1,-1]);
-    await page.waitForFunction(()=>window.calls.some(([v])=>v==="\\"));
+    await press(6,[-1,0,0,0]);await press(6,[1,-1,0,0]);
+    await view.getByText("he",{exact:true}).waitFor();
+    await press(0);await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await page.waitForFunction(()=>window.calls.some(([v])=>v==="he"));
+    // A 420 ms D-pad right hold enters numeric overlay; 0 is right center.
+    async function longMode(){
+      await page.evaluate(async()=>{window.pad.axes=[0,0,0,0];window.pad.buttons[15]={pressed:true,value:1};await new Promise(r=>setTimeout(r,460));window.pad.buttons[15]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+    }
+    await longMode();await view.locator('[data-controller-side="right"]').getByText("0",{exact:true}).waitFor();
+    await press(6);await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await press(7);await page.waitForFunction(()=>window.calls.some(([v])=>v==="0"));
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await longMode();await view.locator('[data-controller-side="left"]').getByText("JKL",{exact:true}).waitFor();
     await press(15); // back to Chinese
     await page.evaluate(()=>{window.imeCommands=[];window.deferDigit=true;window.resumeDigit=undefined;});
     await press(6,[1,0,0,0]);

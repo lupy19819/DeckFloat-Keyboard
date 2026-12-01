@@ -1,6 +1,6 @@
 // Platform-independent controller state machine.
 export type Frame = {left:number;right:number;buttons:boolean[]};
-export type Action = "enter"|"cancel"|"touch"|"paste"|"back"|"space"|"digit"|"candidate"|"prev"|"next"|"spell"|"mode";
+export type Action = "enter"|"cancel"|"touch"|"paste"|"back"|"space"|"digit"|"candidate"|"prev"|"next"|"spell"|"mode"|"centerExact";
 export type State = {armed:boolean;buttons:boolean[];action:Action|null};
 export function direction(x:number,y:number,previous:number):number{
   if(!Number.isFinite(x)||!Number.isFinite(y))return 4;
@@ -16,17 +16,17 @@ export function direction(x:number,y:number,previous:number):number{
   }
   return current;
 }
-export function transition(old:State,frame:Frame,enabled:boolean,busy=false,allowDigit=false):State{
+export function transition(old:State,frame:Frame,enabled:boolean,busy=false,allowDigit=false,allowCandidate=false):State{
   const neutral=frame.left===4&&frame.right===4&&frame.buttons.every(b=>!b);
   if(!enabled)return {armed:false,buttons:frame.buttons.slice(),action:null};
   if(busy&&!old.armed)return {armed:false,buttons:frame.buttons.slice(),action:null};
   if(!old.armed)return {armed:neutral,buttons:frame.buttons.slice(),action:null};
   const pressed=frame.buttons.map((b,i)=>b&&!old.buttons[i]);
   const count=pressed.filter(Boolean).length;
-  const map:Partial<Record<number,Action>>={0:"enter",1:"cancel",2:"touch",3:"paste",4:"back",5:"space",6:"digit",7:"candidate",12:"prev",13:"next",14:"spell",15:"mode"};
+  const map:Partial<Record<number,Action>>={0:"enter",1:"cancel",2:"touch",3:"paste",4:"back",5:"space",6:"digit",7:"candidate",10:"centerExact",12:"prev",13:"next",14:"spell",15:"mode"};
   const index=pressed.findIndex(Boolean);
   const action=count===1?map[index]??null:null;
-  return {armed:true,buttons:frame.buttons.slice(),action:busy&&!(allowDigit&&action==="digit")?null:action};
+  return {armed:true,buttons:frame.buttons.slice(),action:busy&&!(allowDigit&&action==="digit")&&!(allowCandidate&&action==="candidate")?null:action};
 }
 
 // Rime can return 16 candidates in one page. Each visual bank maps nine positions,
@@ -51,3 +51,10 @@ export function literalGroups(mode:DirectMode,upper:boolean,symbols:string):stri
   if(mode==="符号"){const chars=Array.from(symbols);return Array.from({length:9},(_,i)=>chars.slice(i*4,i*4+4).join(""));}
   return Array(9).fill("");
 }
+
+export const modeHoldMs=380;
+export function modeAfter(language:"中文"|"英文",numeric:boolean,elapsed:number):{language:"中文"|"英文";numeric:boolean}{
+  if(elapsed>=modeHoldMs)return {language,numeric:!numeric};
+  return numeric?{language,numeric:false}:{language:language==="中文"?"英文":"中文",numeric:false};
+}
+export function exactSlots(group:string):string[]{const a=Array.from(group);return ["",a[1]??"","",a[0]??"","",a[2]??"","",a[3]??"",""];}

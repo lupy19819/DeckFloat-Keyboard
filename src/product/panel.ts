@@ -277,6 +277,8 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
 
       const experimental = product.settings.interaction === "controller";
       let activeTarget: ReturnType<typeof target.read>;
+      let controllerTarget: ReturnType<typeof target.read>;
+      let controllerView: ReturnType<typeof mountController>|undefined;
       let recipientEpoch=0;
       const auditCustom = () => scheduleAudit(shell, ".df-keys button:not(:disabled),.df-bar button,.df-footer button,.df-edges button,.df-tools button,.df-selection-footer button:not(:disabled),.df-candidates > button:not(:disabled)", 2);
       let checkQueued = false;
@@ -284,6 +286,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         keyUI.stopRepeat();
         if (target.sensitive()) { shared.pendingText=""; resetComposition(1); }
         const next=target.read();
+        if(experimental&&controllerTarget&&target.changed(controllerTarget)){controllerView?.resetLocal();controllerTarget=undefined;}
         if (!next || (activeTarget && !target.matches(activeTarget))) recipientEpoch++;
         if(experimental&&activeTarget&&target.changed(activeTarget)){resetComposition(2);activeTarget=undefined;}
         if (checkQueued) return;
@@ -377,7 +380,14 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       const keyUI = keypad(doc, chooseKey, () => product.useNative(), signal, () => { if (custom) auditCustom(); },shared.mode,
         {dismiss:typeof owner.VirtualKeyboardManager?.SetVirtualKeyboardHidden==="function"?dismiss:undefined,editing:product.editing,setEditing:product.setEditing});
 
-      const controllerView = experimental ? mountController(doc, signal, chooseKey, () => custom && !stopped && !target.sensitive() && !!target.read(), () => product.useTouch?.(), dismiss) : undefined;
+      controllerView = experimental ? mountController(doc, signal, chooseKey, () => {
+        if(!custom||stopped||target.sensitive())return false;
+        const next=target.read();
+        if(controllerTarget&&target.changed(controllerTarget)){controllerView?.resetLocal();controllerTarget=undefined;}
+        if(!next)return false;
+        if(controllerTarget&&!target.sameRecipient(controllerTarget,next))controllerView?.resetLocal();
+        controllerTarget=next;return true;
+      }, () => product.useTouch?.(), dismiss) : undefined;
       captureMode=()=>{shared.mode=keyUI.modeState();};
       shared.notify=()=>{if(!stopped) { const ctx=shared.clearComposition?emptyContext:shared.context; const feedback=shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice; keyUI.update(ctx,shared.pending>0,feedback,Boolean(shared.pendingText)); controllerView?.update(ctx,shared.pending,feedback,Boolean(shared.pendingText)); }};
       shared.fail=reason=>fallback(reason);
