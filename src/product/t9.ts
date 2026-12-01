@@ -1,4 +1,5 @@
 import { spellingOptions } from "./spelling.ts";
+import { bindDismissTap } from "./interaction.ts";
 export type Context = { ok: boolean; preedit: string; candidates: string[]; page: number; lastPage: boolean; commit: string; canUndoSpell?: boolean };
 type ImeResult = { status: string; stopped?: boolean };
 export type Ime = {
@@ -104,7 +105,10 @@ export function keypad(doc: Document, choose: (key: Key, held?: () => boolean) =
   menu.setAttribute("aria-label", "键盘工具");
   const paste = button("粘贴", () => { if (!busy) choose(["粘贴", "paste", true]); });
   paste.classList.add("df-paste");
-  const hide=button("⌄",()=>{if(busy)return;stopRepeat();if(!controls?.dismiss?.()){notice="无法关闭，请使用系统快捷键";render();}});
+  const hide=doc.createElement("button");hide.type="button";hide.tabIndex=-1;hide.textContent="⌄";
+  bindDismissTap(hide,signal,()=>!busy&&!hide.disabled&&!hide.hidden,()=>{
+    stopRepeat();if(!controls?.dismiss?.()){notice="无法关闭，请使用系统快捷键";render();}
+  });
   hide.setAttribute("aria-label","收起键盘");hide.title="收起键盘（不发送回车）";hide.className="df-hide";
   hide.hidden=!controls?.dismiss;
   const candidateBack=backspace(["⌫","back",true],()=>expanded&&!!state.preedit);

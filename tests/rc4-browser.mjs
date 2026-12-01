@@ -441,7 +441,20 @@ try {
  assert.equal(await page.locator('.df-composing').textContent(),'64');
  assert.deepEqual(await page.evaluate(()=>({opens:window.openCount,commands:window.imeCommands.length})),editsBefore);
  // Dismiss with unfinished spelling: no implicit commit or Enter.
+ // A real touch tap must finish dispatch before the native surface disappears.
  const closeBefore=await page.evaluate(()=>({calls:window.calls.length,value:document.querySelector('#target').value}));
+ await page.evaluate(()=>{
+   const r=document.querySelector('.df-hide').getBoundingClientRect();
+   const under=document.createElement('button');under.id='closeUnder';under.textContent='下层按钮';
+   under.style.cssText='position:fixed;z-index:5999;left:'+r.left+'px;top:'+r.top+'px;width:'+r.width+'px;height:'+r.height+'px';
+   window.underEvents=[];window.closeOrder=[];
+   for(const name of ['pointerdown','pointerup','touchstart','touchend','mousedown','mouseup','click'])under.addEventListener(name,()=>window.underEvents.push(name));
+   document.body.append(under);
+   for(const name of ['pointerup','touchend','mouseup','click'])window.addEventListener(name,e=>{
+     if(e.composedPath().some(n=>n?.classList?.contains('df-hide')))window.closeOrder.push(name);
+   },{capture:true});
+   window.owner.VirtualKeyboardManager.SetVirtualKeyboardHidden=()=>{window.closeOrder.push('hide');window.hideCount++;window.closeKeyboard({retain:true});};
+ });
  await page.getByRole('button',{name:'收起键盘',exact:true}).tap();
  await page.locator('.df-t9').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>window.hideCount),1);
@@ -449,12 +462,29 @@ try {
  assert.equal(await page.locator('[data-df-closing-native]').count(),1);
  await page.waitForTimeout(180);
  assert.equal(await page.locator('.df-t9').count(),0);
- await page.evaluate(()=>window.openKeyboard());
+ const closeOrder=await page.evaluate(()=>window.closeOrder);
+ assert.ok(closeOrder.includes('touchend'),JSON.stringify(closeOrder));
+ assert.ok(closeOrder.indexOf('hide')>closeOrder.indexOf('touchend'),JSON.stringify(closeOrder));
+ if(closeOrder.includes('click'))assert.ok(closeOrder.indexOf('hide')>closeOrder.indexOf('click'),JSON.stringify(closeOrder));
+ assert.deepEqual(await page.evaluate(()=>window.underEvents),[]);
+ // No invisible shield may prevent a deliberate next tap.
+ await page.locator('#closeUnder').tap();
+ assert.ok((await page.evaluate(()=>window.underEvents)).includes('click'));
+ await page.evaluate(()=>{document.querySelector('#closeUnder').remove();window.openKeyboard();});
  await page.locator('.df-t9:not([aria-busy])').waitFor();
  assert.equal(await page.locator('.df-composing').textContent(),'中文 · 九键');
+ // Cancel compatibility click to exercise the bounded pointer-only fallback.
+ await page.evaluate(()=>{
+   window.closeOrder=[];
+   document.querySelector('.df-hide').addEventListener('touchend',e=>e.preventDefault(),{once:true,passive:false});
+ });
  await page.getByRole('button',{name:'收起键盘',exact:true}).tap();
+ assert.equal(await page.evaluate(()=>window.hideCount),1);
  await page.locator('.df-t9').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>window.hideCount),2);
+ const fallbackOrder=await page.evaluate(()=>window.closeOrder);
+ assert.ok(fallbackOrder.indexOf('hide')>fallbackOrder.indexOf('touchend'),JSON.stringify(fallbackOrder));
+ console.log('PASS RC25 close gesture drained before native hide; underlying touch/click untouched, next tap works, pointer-only fallback');
  console.log('PASS RC22 direct native dismissal without Enter, fresh reopen, in-place geometry controls and composition preservation');
  await page.evaluate(()=>{window.probes.stop();});
  console.log('PASS RC20 trusted click auto wake, native priority, dismissal, sensitive fields, disable and game route guard');
