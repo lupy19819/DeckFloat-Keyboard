@@ -116,6 +116,34 @@ try {
     await page.close();
     console.log("PASS English controller profile: no Rime, English-only UI and T9/ABC");
   }
+  // Steam native input integration: browser gamepad unavailable, native state callback supplies both sticks and buttons.
+  {
+    const page=await browser.newPage({viewport:{width:1280,height:800}});
+    await loadFixture(page);
+    await page.evaluate(()=>{
+      Object.defineProperty(navigator,"getGamepads",{configurable:true,value:()=>[]});
+      window.nativePadCallback=undefined;window.nativePadUnregistered=0;
+      window.SteamClient.Input.RegisterForControllerStateChanges=cb=>{window.nativePadCallback=cb;return {unregister(){window.nativePadUnregistered++;window.nativePadCallback=undefined;}};};
+      window.product({layout:"t9",interaction:"controller"});window.openKeyboard();
+    });
+    const view=page.getByLabel("DeckFloat 九键");
+    await page.waitForFunction(()=>typeof window.nativePadCallback==="function");
+    await page.locator('.df-t9:not([aria-busy])').waitFor();
+    async function state(mask=0,axes=[0,0,0,0]){
+      await page.evaluate(async({mask,axes})=>{window.nativePadCallback([{unControllerIndex:0,ulButtons:mask,sLeftStickX:axes[0],sLeftStickY:axes[1],sRightStickX:axes[2],sRightStickY:axes[3]}]);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},{mask,axes});
+    }
+    await state();await view.getByText("Steam 手柄已就绪",{exact:true}).waitFor();
+    await state(2,[32767,0,0,0]);await state();
+    await view.getByText("你",{exact:true}).waitFor();
+    await state(1);await state();
+    await page.waitForFunction(()=>document.querySelector("#target").value==="你");
+    await state(1,[0,0,32767,0]);await state();
+    await page.waitForFunction(()=>document.querySelector("#target").value==="你/");
+    await state(0x40);await page.locator(".df-keys").waitFor();
+    assert.equal(await page.evaluate(()=>window.nativePadUnregistered),1);
+    await page.close();
+    console.log("PASS native Steam state input without browser Gamepad API");
+  }
   // Controller integration: real panel coordinator, simulated Gamepad API and Rime fixture.
   {
     const page=await browser.newPage({viewport:{width:1280,height:800}});

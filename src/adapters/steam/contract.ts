@@ -29,6 +29,7 @@ export type SteamHost = Window & {
     UI?: { RegisterDesiredSteamUIWindowsChanged?(callback: () => void): Registration };
     Browser?: { Paste?(): void };
     Input?: {
+      RegisterForControllerStateChanges?(callback:(changes:unknown)=>void): Registration;
       ControllerKeyboardSetKeyState?(key: number, state: boolean): void;
       RegisterForUserKeyboardMessages?(callback: () => void): Registration;
       RegisterForGameKeyboardMessages?(callback: () => void): Registration;

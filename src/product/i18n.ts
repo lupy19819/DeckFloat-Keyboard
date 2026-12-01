@@ -1,5 +1,8 @@
 export type Locale="zh-CN"|"en";
 const messages:Record<string,string>={
+  "等待 Steam 手柄状态，请松开按键":"Waiting for Steam controller state; release buttons",
+  "Steam 手柄状态异常，请松开按键":"Invalid Steam controller state; release buttons",
+  "Steam 手柄已就绪":"Steam controller ready",
   "移动面板":"Move panel",
   "缩放面板":"Resize panel",
   "A · 移动与缩放": "A · Move and resize",
