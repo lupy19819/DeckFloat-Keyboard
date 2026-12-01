@@ -147,6 +147,8 @@ try {
     await press(6,[-1,0,0,0]);
     await page.locator("#another").focus();
     await page.evaluate(()=>{window.deferDigit=false;window.resumeDigit();});
+    await view.getByText("请松开按键并让摇杆回中",{exact:true}).waitFor();
+    await axes([0,0,0,0]);
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(()=>window.imeCommands.map(([,cmd])=>cmd)),["6"]);
     assert.equal(await page.locator("#another").inputValue(),"");
