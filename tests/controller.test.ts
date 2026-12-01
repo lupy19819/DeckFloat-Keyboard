@@ -77,3 +77,21 @@ test("local subscription failure uses host; identical input objects register onc
   (win as unknown as {SteamClient:{Input:unknown}}).SteamClient.Input=host;
   const b=new AbortController();controllerSource(win,b.signal,host);assert.equal(opens,2);b.abort();assert.equal(closes,2);
 });
+
+test("late controller API injection recovers without reopening keyboard",()=>{
+  let clock=0,cb:(changes:unknown)=>void=()=>{},closed=0;
+  const fake:{performance:{now:()=>number};navigator:{getGamepads:()=>unknown[]};SteamClient?:{Input:unknown}}={performance:{now:()=>clock},navigator:{getGamepads:()=>[]}};
+  const a=new AbortController(),source=controllerSource(fake as unknown as Window,a.signal);
+  assert.equal(source.poll().status,"missing");
+  fake.SteamClient={Input:{RegisterForControllerStateChanges(callback:(changes:unknown)=>void){cb=callback;return {unregister(){closed++;}};}}};
+  clock=3001;assert.equal(source.poll().status,"waiting");
+  cb([{unControllerIndex:0,ulButtons:0,sLeftStickX:0,sLeftStickY:0,sRightStickX:0,sRightStickY:0}]);
+  assert.equal(source.poll().status,"steam");a.abort();assert.equal(closed,1);
+});
+test("missing, nonstandard and failed registration are distinct",()=>{
+  let pads:unknown[]=[];
+  const win={performance:{now:()=>0},navigator:{getGamepads:()=>pads}} as unknown as Window;
+  const a=new AbortController(),source=controllerSource(win,a.signal,{RegisterForControllerStateChanges(){throw Error("unavailable");}});
+  assert.equal(source.poll().status,"registrationFailed");
+  pads=[{connected:true,mapping:""}];assert.equal(source.poll().status,"unmapped");a.abort();
+});
