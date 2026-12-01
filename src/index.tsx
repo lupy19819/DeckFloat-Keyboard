@@ -76,7 +76,8 @@ export default definePlugin(() => {
         settings = { ...settings, [settings.layout]: frame };
         saveSettings(storage, settings);
       },
-      useNative() { updateSettings({ layout: "native" }); },
+      useNative() { updateSettings({ layout: "native", interaction: "touch" }); },
+      useTouch() { updateSettings({ layout: "t9", interaction: "touch" }); },
       setEditing,
     });
   }
@@ -320,8 +321,9 @@ export default definePlugin(() => {
           <ToggleField label="启用 DeckFloat 键盘" checked={settings.enabled} onChange={value => change({ enabled: value })} />
         </PanelSectionRow>
         <PanelSectionRow>
-          <ToggleField label="使用中文九宫格" checked={settings.layout === "t9"} disabled={!settings.enabled}
-            onChange={value => change({ layout: value ? "t9" : "native" })} />
+          <ButtonItem layout="below" disabled={!settings.enabled} onClick={() => change({layout:"native",interaction:"touch"})}>{settings.layout==="native"?"✓ ":""}Steam 原生键盘</ButtonItem>
+          <ButtonItem layout="below" disabled={!settings.enabled} onClick={() => change({layout:"t9",interaction:"touch"})}>{settings.layout==="t9"&&settings.interaction!=="controller"?"✓ ":""}DeckFloat 九宫格</ButtonItem>
+          <ButtonItem layout="below" disabled={!settings.enabled} onClick={() => change({layout:"t9",interaction:"controller"})}>{settings.layout==="t9"&&settings.interaction==="controller"?"✓ ":""}手柄原生输入（实验）</ButtonItem>
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField label="调整键盘位置与尺寸" checked={editingMode} disabled={!settings.enabled} onChange={setEditing} />

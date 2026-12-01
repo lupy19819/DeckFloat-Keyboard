@@ -8,6 +8,7 @@ import type { Ime } from "./t9.ts";
 import { auditKeyCenters, watchGamepad } from "./interaction.ts";
 import { packForLayout } from "./languages.ts";
 import { applyKey } from "./edit.ts";
+import { mountController } from "./controller-view.ts";
 import { CompositionSession } from "./composition.ts";
 import { appearanceAlpha } from "./settings.ts";
 import type { Frame, Settings } from "./settings.ts";
@@ -19,6 +20,7 @@ export type Product = {
   ime: Ime;
   save(frame: Frame): void;
   useNative(): void;
+  useTouch?(): void;
   setEditing?(value:boolean): void;
 };
 
@@ -294,7 +296,7 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
         if (result.stopped) trace("rimeStop", 3);
         return result;
       }
-      const keyUI = keypad(doc, ([, value, action], held) => {
+      const chooseKey: Parameters<typeof keypad>[1] = ([, value, action], held) => {
         const snapshot = target.read();
         const plansSubmit = !action || value === "space" || value === "enter" || value === "paste" || value.startsWith("select ");
         if (!shared.token || shared.pending >= 24 || stopped || !snapshot || (held && shared.pending)) {
@@ -368,11 +370,14 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
             shared.pending--;
             shared.notify?.();
           });
-      }, () => product.useNative(), signal, () => { if (custom) auditCustom(); },shared.mode,
+      };
+      const keyUI = keypad(doc, chooseKey, () => product.useNative(), signal, () => { if (custom) auditCustom(); },shared.mode,
         {dismiss:typeof owner.VirtualKeyboardManager?.SetVirtualKeyboardHidden==="function"?dismiss:undefined,editing:product.editing,setEditing:product.setEditing});
 
+      const experimental = product.settings.interaction === "controller";
+      const controllerView = experimental ? mountController(doc, signal, chooseKey, () => custom && !stopped && !target.sensitive() && !!target.read(), () => product.useTouch?.(), dismiss) : undefined;
       captureMode=()=>{shared.mode=keyUI.modeState();};
-      shared.notify=()=>{if(!stopped) keyUI.update(shared.clearComposition?emptyContext:shared.context,shared.pending>0,shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice,Boolean(shared.pendingText));};
+      shared.notify=()=>{if(!stopped) { const ctx=shared.clearComposition?emptyContext:shared.context; const feedback=shared.clearComposition?"":shared.pendingText?"待确认："+shared.pendingText:shared.notice; keyUI.update(ctx,shared.pending>0,feedback,Boolean(shared.pendingText)); controllerView?.update(ctx,shared.pending>0,feedback,Boolean(shared.pendingText)); }};
       shared.fail=reason=>fallback(reason);
       doc.addEventListener("pointerdown", event => {
         if (custom && !event.composedPath().includes(shell)) invalidate();
@@ -450,8 +455,9 @@ export function mountProduct(host: SteamHost, owner: Owner, root: HTMLElement, p
       done.addEventListener("pointercancel",()=>{donePress=undefined;},{signal});
       done.addEventListener("pointerup",e=>{const start=donePress;donePress=undefined;if(start&&e.isTrusted&&start.id===e.pointerId&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<=12)product.setEditing?.(false);},{signal});
       done.hidden=!product.setEditing;edges.append(done);
-      shell.append(keyUI.bar, keyUI.candidate, keyUI.body, keyUI.footer, keyUI.selectionFooter, edges);
-      changeEditing=value=>{keyUI.stopRepeat();edges.hidden=!value;keyUI.footer.hidden=value;keyUI.setEditing(value);};
+      if(controllerView) shell.append(controllerView.element,edges);
+      else shell.append(keyUI.bar, keyUI.candidate, keyUI.body, keyUI.footer, keyUI.selectionFooter, edges);
+      changeEditing=value=>{keyUI.stopRepeat();edges.hidden=!value;keyUI.footer.hidden=value;keyUI.setEditing(value);controllerView?.setEditing(value);};
       changeEditing(product.editing);
       parent.append(shell);
       shieldControls();
