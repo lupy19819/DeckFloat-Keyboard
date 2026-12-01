@@ -185,6 +185,11 @@ try {
     });
     const view=page.locator(".df-t9").filter({hasText:"返回触屏九键（X）"});
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    const leftGrid=view.locator('[data-controller-side="left"]'),rightGrid=view.locator('[data-controller-side="right"]');
+    assert.equal(await leftGrid.locator('[data-df-selected="true"]').count(),1);
+    assert.equal(await rightGrid.locator('[data-df-selected="true"]').count(),1);
+    assert.equal(await leftGrid.locator('[data-df-primary="true"]').count(),1);
+    assert.equal(await view.locator('[data-df-controller-help] > span').count(),8);
     async function press(index,axes=[0,0,0,0]){
       await page.evaluate(async ({index,axes})=>{window.pad.axes=axes;window.pad.buttons[index]={pressed:true,value:1};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));window.pad.buttons[index]={pressed:false,value:0};await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},{index,axes});
     }
@@ -237,6 +242,9 @@ try {
     await view.getByText("hello",{exact:true}).waitFor();
     await view.getByText("help",{exact:true}).waitFor();
     await press(10);await view.locator('[data-controller-side="right"]').getByText("j",{exact:true}).waitFor();
+    assert.match(await view.locator("[data-df-candidate-preview]").textContent(),/首选 · he/);
+    assert.equal(await rightGrid.locator('[data-df-available="true"]').count(),3);
+    assert.equal(await rightGrid.locator('[data-df-selected="true"]').count(),0);
     await press(10);await view.getByText("he",{exact:true}).waitFor();
     await press(0);await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await page.waitForFunction(()=>window.calls.some(([v])=>v==="he"));

@@ -46,22 +46,76 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
   let inputReady=false,linuxOwner=false,missingSince:number|undefined;
   const element=doc.createElement("div");element.dataset.dfController="true";
   Object.assign(element.style,{display:"flex",flexDirection:"column",flex:"1",minHeight:"0",gap:"5px"});
-  const preedit=doc.createElement("div");preedit.setAttribute("aria-live","polite");
-  Object.assign(preedit.style,{fontSize:"13px",minHeight:"20px",overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"});
+  // A compact, device-independent surface. Keep spatial positions and input semantics
+  // unchanged; no new source subscriptions, event interception or focusable grid cells.
+  const local=(zh:string,en:string)=>englishProfile?en:zh;
+  const style=(el:HTMLElement,values:Partial<CSSStyleDeclaration>)=>Object.assign(el.style,values);
+  const top=doc.createElement("div");
+  style(top,{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"6px",minWidth:"0",flex:"none",fontSize:"11px",lineHeight:"16px"});
+  const modeLabel=doc.createElement("span"),modeHint=doc.createElement("span");
+  style(modeLabel,{fontWeight:"700",color:"#f0f5fa",whiteSpace:"nowrap"});
+  style(modeHint,{color:"#b5c5d4",textAlign:"right",whiteSpace:"nowrap"});
+  top.append(modeLabel,modeHint);
+  const composeRow=doc.createElement("div");
+  style(composeRow,{display:"flex",alignItems:"center",gap:"6px",minWidth:"0",height:"29px",flex:"none",padding:"0 6px",borderRadius:"6px",background:"rgba(15,20,28,.60)"});
+  const preedit=doc.createElement("div");preedit.setAttribute("aria-live","polite");preedit.dataset.dfComposition="true";
+  style(preedit,{fontSize:"15px",fontWeight:"650",flex:"1",minWidth:"0",overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"});
+  const preview=doc.createElement("span");preview.dataset.dfCandidatePreview="true";
+  style(preview,{fontSize:"12px",color:"#c1e2f4",maxWidth:"55%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",textAlign:"right"});
+  composeRow.append(preedit,preview);
+  const headings=doc.createElement("div");
+  style(headings,{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",flex:"none",fontSize:"11px",lineHeight:"15px",fontWeight:"650"});
+  const leftTitle=doc.createElement("span"),rightTitle=doc.createElement("span");
+  leftTitle.dataset.dfControllerTitle="left";rightTitle.dataset.dfControllerTitle="right";
+  for(const h of [leftTitle,rightTitle])style(h,{minWidth:"0",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"});
+  headings.append(leftTitle,rightTitle);
   const grids=doc.createElement("div");
-  Object.assign(grids.style,{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px",flex:"1",minHeight:"0"});
+  style(grids,{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",flex:"1",minHeight:"0"});
   function grid(side:string){
     const g=doc.createElement("div");g.dataset.controllerSide=side;
-    Object.assign(g.style,{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gridTemplateRows:"repeat(3,minmax(0,1fr))",gap:"2px"});
-    const cells=Array.from({length:9},()=>{const c=doc.createElement("div");Object.assign(c.style,{display:"grid",placeItems:"center",minWidth:"0",overflow:"hidden",fontSize:"12px",borderRadius:"5px",textAlign:"center",background:"#414955",border:"1px solid transparent",overflowWrap:"anywhere"});g.append(c);return c;});
+    style(g,{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gridTemplateRows:"repeat(3,minmax(0,1fr))",gap:"3px",minWidth:"0",minHeight:"0"});
+    const cells=Array.from({length:9},()=>{const c=doc.createElement("div");style(c,{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minWidth:"0",minHeight:"0",overflow:"hidden",fontSize:"13px",lineHeight:"1.1",borderRadius:"5px",textAlign:"center",border:"1px solid transparent",overflowWrap:"anywhere",boxSizing:"border-box",padding:"1px 2px"});g.append(c);return c;});
     grids.append(g);return cells;
   }
   const left=grid("left"),right=grid("right");
-  const help=doc.createElement("div");Object.assign(help.style,{fontSize:"11px",lineHeight:"1.35"});
-  const status=doc.createElement("div");status.style.fontSize="11px";
-  const fallback=doc.createElement("button");fallback.type="button";fallback.tabIndex=-1;fallback.textContent=tr("返回触屏九键（X）");fallback.style.minHeight="28px";
+  const help=doc.createElement("div");help.dataset.dfControllerHelp="true";
+  style(help,{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:"3px 4px",fontSize:"10px",lineHeight:"14px",flex:"none",color:"#c5d0dd"});
+  const hints=Array.from({length:8},()=>{const h=doc.createElement("span");style(h,{whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"});help.append(h);return h;});
+  const bottom=doc.createElement("div");
+  style(bottom,{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"4px",flex:"none",minWidth:"0"});
+  const status=doc.createElement("div");style(status,{fontSize:"10px",color:"#bac6d4",flex:"1",minWidth:"0",overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"});
+  const fallback=doc.createElement("button");fallback.type="button";fallback.tabIndex=-1;fallback.textContent=tr("返回触屏九键（X）");
+  style(fallback,{minHeight:"24px",fontSize:"11px",padding:"0 6px",flex:"none"});
   bindDismissTap(fallback,signal,()=>!fallback.disabled,touch);
-  element.append(preedit,grids,help,status,fallback);
+  bottom.append(status,fallback);
+  element.append(top,composeRow,headings,grids,help,bottom);
+  let pulseSide:"left"|"right"|undefined,pulseCell=-1,pulseTimer=0;
+  function pulse(side:"left"|"right",cell:number){
+    pulseSide=side;pulseCell=cell;win.clearTimeout(pulseTimer);
+    pulseTimer=win.setTimeout(()=>{pulseSide=undefined;pulseCell=-1;render();},150);
+  }
+  signal.addEventListener("abort",()=>win.clearTimeout(pulseTimer),{once:true});
+  function paintCell(cell:HTMLElement,side:"left"|"right",index:number,label:string,selected:boolean,primary:boolean,enabled:boolean,code?:string){
+    const populated=!!label;
+    const confirmed=pulseSide===side&&pulseCell===index&&populated;
+    cell.dataset.dfSelected=String(populated&&selected&&enabled);
+    cell.dataset.dfAvailable=String(populated&&enabled);
+    cell.dataset.dfPrimary=String(populated&&primary);
+    cell.dataset.dfConfirmed=String(confirmed);
+    const key=JSON.stringify([label,code]);if(cell.dataset.dfLabel!==key){
+      cell.dataset.dfLabel=key;cell.replaceChildren();
+      if(code){const n=doc.createElement("span");n.textContent=code;style(n,{fontSize:"10px",fontWeight:"500",opacity:".75"});cell.append(n);}
+      const word=doc.createElement("span");word.textContent=label;style(word,{maxWidth:"100%",maxHeight:"100%",overflow:"hidden",overflowWrap:"anywhere",display:"-webkit-box",webkitLineClamp:"2",webkitBoxOrient:"vertical"});cell.append(word);
+    }
+    cell.title=label;
+    const active=populated&&selected&&enabled;
+    style(cell,{background:!populated?"transparent":active||confirmed?"#badff4":primary?"rgba(85,112,138,var(--df-key-alpha,1))":"rgba(56,67,82,var(--df-key-alpha,1))",
+      color:active||confirmed?"#142637":!enabled?"#a0adbb":"#f2f6fb",
+      borderColor:active||confirmed?"#e5f5ff":populated&&primary?"#91a9bd":"transparent",
+      boxShadow:confirmed?"inset 0 0 0 2px #eef9ff":"none",textShadow:active||confirmed?"none":"0 1px 2px #000",
+      fontWeight:active||primary?"700":"550",fontSize:side==="left"?(code?"12px":"15px"):label.length>8?"11px":label.length>4?"12px":"14px",
+      opacity:populated&&!enabled?".62":"1"});
+  }
   let context=emptyContext,busy=false,pending=0,waiting=false,editing=false,feedback="",l=4,r=4;
   let language:Language=englishProfile?"英文":lastLanguage,exactOnly=false,numeric=false,upper=false,symbolPage=0,spelling=false,spellBank=0,bank=0,tailPage:number|undefined;
   let seq="",englishBank=0,englishCache="",englishMatches:string[]=[],suppressLeft:number|undefined,centerExact=false;
@@ -91,23 +145,51 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
   let machine:State={armed:false,buttons:[],action:null},selected:string|undefined,raf=0,signature="",inputEpoch=0;
   function render(){
     const visible=locked??currentMenu();
-    const next=JSON.stringify([visible.key,context.preedit,context.page,l,r,feedback,waiting,busy,editing,language,numeric,upper,seq,symbolPage,blockedRight,exactOnly]);
+    const next=JSON.stringify([visible.key,context.preedit,context.page,context.lastPage,l,r,feedback,waiting,busy,editing,language,numeric,upper,seq,symbolPage,blockedRight,exactOnly,bank,spellBank,englishBank,machine.armed,pulseSide,pulseCell]);
     if(signature===next)return;signature=next;
-    const mode=numeric?"数字":language;
-    preedit.textContent=(feedback||context.preedit||seq||tr("手柄输入 · ")+tr(mode))+(language==="英文"&&!numeric?tr(upper?" · 大写":" · 小写"):"")+" · "+tr(visible.kind)+(exactOnly&&!numeric?" · ABC":"");
-    if(seq&&!predictions().length&&!locked)preedit.textContent+=tr(" · 无匹配，LB 修正");
-    help.textContent=englishProfile?"LT code/number · RT select · → tap T9/ABC, hold numbers · ↑↓ pages · ← case · LB delete · RB space · A Enter · B cancel · Y paste · L3 JKL":"LT "+(numeric?"数字":"编码")+" · RT "+(numeric?"0/符号":"确认")+" · →短按中英 / 长按数字 · ↑↓翻页 · ←"+(language==="中文"?"拼音":"大小写")+" · LB删除 · RB空格 · A回车 · B取消 · Y粘贴";
+    const english=language==="英文"&&!numeric;
+    const first=english&&seq?predictions()[0]:undefined;
+    const exact=visible.kind==="精确字母";
+    const candidate=visible.kind==="中文候选"||visible.kind==="英文候选"||visible.kind==="拼音";
+    modeLabel.textContent=numeric?local("数字 · 符号","123 · Symbols"):english?(exactOnly?"English · ABC":"English · T9")+(upper?" · ABC":" · abc"):local("中文 · 拼音","Chinese · Pinyin");
+    modeHint.textContent=numeric?local("→ 返回文字","→ Text"):local("→ 切换 · 长按123","→ Mode · hold 123");
+    const composition=feedback||context.preedit||seq;
+    preedit.textContent=composition?local("输入 · ","Input · ")+composition:local("等待输入","Ready to type");
+    preedit.style.color=composition?"#f3f7fb":"#aab8c8";
+    const selectedEntry=visible.cells[r];
+    preview.textContent=seq&&!first?local("无匹配 · LB 修改","No match · LB"):exact&&first?local("首选 · ","Top · ")+cased(first):blockedRight?local("右摇杆回中","Center R stick"):candidate&&selectedEntry?local("预选 · ","Pick · ")+selectedEntry.label:"";
+    preview.title=preview.textContent;
+    leftTitle.textContent=numeric?local("LT · 数字 1–9","LT · 1–9"):english?(exactOnly?local("左摇杆 · 字母组","L stick · group"):local("LT · 编码 / L3 JKL","LT · code / L3 JKL")):local("LT · 左侧编码","LT · left code");
+    const rightAction=numeric?local("0 / 符号","0 / symbol"):exact?local("选字母","Letter"):visible.kind==="英文候选"||visible.kind==="中文候选"?local("选词","Word"):visible.kind==="拼音"?local("选拼音","Pinyin"):visible.kind==="待确认"?local("重试","Retry"):visible.kind==="正在计算候选"?local("更新候选…","Updating…"):local("字母 / 符号","Letters / symbols");
+    rightTitle.textContent=blockedRight?local("RT · 摇杆回中","RT · center stick"):"RT · "+rightAction;
+    rightTitle.style.color=blockedRight?"#f0c78d":"#d8e8f3";
+    const hasComposition=!!context.preedit||!!seq||waiting;
+    const hintValues=[
+      local("LB 删除","LB Delete"),
+      hasComposition?local("RB 首选","RB Top"):local("RB 空格","RB Space"),
+      hasComposition?local("A 确认","A Confirm"):local("A 回车","A Enter"),
+      hasComposition?local("B 清空","B Clear"):numeric?local("B 返回","B Back"):local("B 关闭","B Close"),
+      local("↑↓ 翻页","↑↓ Page"),
+      english?local("← 大小写","← Case"):local("← 拼音","← Pinyin"),
+      english?local("L3 JKL","L3 JKL"):local("→ 中/英","→ Mode"),
+      local("Y 粘贴","Y Paste")
+    ];
+    for(let i=0;i<hints.length;i++){hints[i].textContent=hintValues[i];hints[i].title=hintValues[i];}
+    const canRight=machine.armed&&!blockedRight&&(!busy||numeric||directBurst&&!composing());
     for(let j=0;j<9;j++){
-      left[j].textContent=numeric?String(j+1):language==="中文"?labels[j]:j===0?"1":englishGroups[j].toUpperCase();
-      right[j].textContent=visible.cells[j]?.kind==="command"&&visible.cells[j]?.value==="retry"?tr("重试"):visible.cells[j]?.label??"";
-      left[j].style.borderColor=j===l?"#91c8e4":"transparent";
-      right[j].style.borderColor=j===r&&!blockedRight?"#91c8e4":"transparent";
+      const label=numeric?String(j+1):language==="中文"?labels[j].slice(2):j===0?"1":englishGroups[j].toUpperCase();
+      const code=!numeric&&(language==="中文"||j!==0)?String(j+1):undefined;
+      const leftEnabled=machine.armed&&!(english&&j===0);
+      paintCell(left[j],"left",j,label,j===l,j===4,leftEnabled,code);
+      const entry=visible.cells[j];
+      const word=entry?.kind==="command"&&entry.value==="retry"?tr("重试"):entry?.label??"";
+      paintCell(right[j],"right",j,word,j===r,j===4&&candidate,canRight);
     }
     fallback.disabled=busy||composing();
   }
   function setStatus(value:string){value=tr(value);if(status.textContent!==value)status.textContent=value;}
   function unlock(){locked=undefined;blockedRight=r!==4;}
-  function resetPhysical(){machine={armed:false,buttons:[],action:null};l=r=4;selected=undefined;digitBurst=directBurst=false;hint="";modeStart=undefined;locked=undefined;blockedRight=false;suppressLeft=undefined;centerExact=false;}
+  function resetPhysical(){win.clearTimeout(pulseTimer);pulseSide=undefined;pulseCell=-1;machine={armed:false,buttons:[],action:null};l=r=4;selected=undefined;digitBurst=directBurst=false;hint="";modeStart=undefined;locked=undefined;blockedRight=false;suppressLeft=undefined;centerExact=false;}
   function resetLocal(){seq="";englishBank=0;symbolPage=0;spelling=false;spellBank=0;bank=0;tailPage=undefined;suspend();render();}
   function changeMode(elapsed:number){
     if(composing()||busy){hint="请先选词或清空";return;}
@@ -169,10 +251,10 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     else if(action==="digit"&&!waiting){
       // A numeric LT stroke does not change the right menu: preserve the other hand.
       if(!numeric){unlock();centerExact=false;symbolPage=0;}
-      if(numeric)queueLiteral(String(l+1));
-      else if(language==="英文"){if(exactOnly){hint="Use RT to select exact letters";suppressLeft=undefined;}else if(l!==0&&seq.length<48){seq+=String(l+1);englishBank=0;suppressLeft=l;}else if(l===0)hint="1 不参与英文编码";}
+      if(numeric){if(queueLiteral(String(l+1)))pulse("left",l);}
+      else if(language==="英文"){if(exactOnly){hint="Use RT to select exact letters";suppressLeft=undefined;}else if(l!==0&&seq.length<48){seq+=String(l+1);englishBank=0;suppressLeft=l;pulse("left",l);}else if(l===0)hint="1 不参与英文编码";}
       else if(pending>=24)hint="输入队列已满";
-      else {spelling=false;spellBank=0;digitBurst=true;choose(["",String(l+1),true]);}
+      else {spelling=false;spellBank=0;digitBurst=true;choose(["",String(l+1),true]);pulse("left",l);}
     }
     else if(action==="candidate"&&!blockedRight){
       const visible=locked??currentMenu(),entry=visible.cells[r];
@@ -181,6 +263,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
         const stable=entry.kind==="literal"||entry.kind==="letter";
         select(entry);
         if(!stable||visible.key!==currentMenu().key)unlock();
+        else pulse("right",r);
       }
     }
     else if(action==="centerExact"&&language==="英文"&&!numeric&&!waiting){centerExact=!centerExact;suppressLeft=undefined;unlock();}
