@@ -130,7 +130,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     if(oldR===4&&r!==4&&!blockedRight)locked=currentMenu();
     const buttons=Array.from(pad.buttons,b=>b.pressed||b.value>=0.65);
     const direct=numeric||(!composing()&&directBurst);
-    machine=transition(machine,{left:l,right:r,buttons},true,busy,(digitBurst&&language==="中文"&&!numeric&&!waiting)||(direct&&numeric),direct&&!blockedRight);
+    machine=transition(machine,{left:l,right:r,buttons},true,busy,(digitBurst&&language==="中文"&&!numeric&&!waiting)||(direct&&numeric)||(directBurst&&language==="英文"&&!numeric&&!waiting),direct&&!blockedRight);
     const action=machine.action;
     if(action)hint="";
     if(modeStart!==undefined){
@@ -139,7 +139,8 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
     }
     if(action==="mode")modeStart=win.performance.now();
     else if(action==="digit"&&!waiting){
-      unlock();centerExact=false;if(!numeric)symbolPage=0;
+      // A numeric LT stroke does not change the right menu: preserve the other hand.
+      if(!numeric){unlock();centerExact=false;symbolPage=0;}
       if(numeric)queueLiteral(String(l+1));
       else if(language==="英文"){if(l!==0&&seq.length<48){seq+=String(l+1);englishBank=0;suppressLeft=l;}else if(l===0)hint="1 不参与英文编码";}
       else if(pending>=24)hint="输入队列已满";
@@ -191,6 +192,7 @@ export function mountController(doc:Document,signal:AbortSignal,choose:Parameter
       if(!p||changed)tailPage=undefined;context=c;
     }
     if(!p)tailPage=undefined;
+    if(waiting!==w)unlock();
     pending=p;busy=p>0;if(!busy)digitBurst=directBurst=false;feedback=n;waiting=w;render();
   },setEditing(v:boolean){editing=v;resetPhysical();render();}};
 }

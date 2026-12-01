@@ -127,6 +127,8 @@ try {
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await press(6,[-1,0,0,0]);await press(6,[1,-1,0,0]);
     await view.getByText("he",{exact:true}).waitFor();
+    await view.getByText("hello",{exact:true}).waitFor();
+    await view.getByText("help",{exact:true}).waitFor();
     await press(10);await view.locator('[data-controller-side="right"]').getByText("j",{exact:true}).waitFor();
     await press(10);await view.getByText("he",{exact:true}).waitFor();
     await press(0);await view.getByText("手柄已就绪",{exact:true}).waitFor();
@@ -146,9 +148,27 @@ try {
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await press(7,[0,0,1,0]);
     await page.waitForFunction(start=>document.querySelector("#target").value===start+"5.",numericStart,{timeout:3000});
+    // Keep right deflected for repeat; left hand may enter another digit.
+    await press(7,[0,0,1,0]);await press(6,[1,0,1,0]);await press(7,[1,0,1,0]);
+    await page.waitForFunction(start=>document.querySelector("#target").value===start+"5..6.",numericStart,{timeout:3000});
     await axes([0,0,0,0]);
     await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    await press(13);
+    const symbolCells=view.locator('[data-controller-side="right"] > div');
+    const alternatePage=await symbolCells.allTextContents();
+    assert.equal(alternatePage[4],"0");
+    await press(6,[0,-1,0,0]);await view.getByText("手柄已就绪",{exact:true}).waitFor();
+    assert.deepEqual(await symbolCells.allTextContents(),alternatePage);
+    await press(7);await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await longMode();await view.locator('[data-controller-side="left"]').getByText("JKL",{exact:true}).waitFor();
+    // Mixed English sequence 46m3, where the exact m is constrained but not submitted.
+    await press(6,[-1,0,0,0]);await press(6,[1,0,0,0]);
+    await axes([0,0,0,0]);await axes([1,0,0,0]);await press(7,[1,0,-1,0]);
+    await axes([0,0,0,0]);await press(6,[1,-1,0,0]);
+    await view.getByText("home",{exact:true}).waitFor();
+    assert.equal(await view.getByText("good",{exact:true}).count(),0);
+    await press(7);await page.waitForFunction(()=>window.calls.some(([v])=>v==="home"));
+    await view.getByText("手柄已就绪",{exact:true}).waitFor();
     await press(15); // back to Chinese
     await page.evaluate(()=>{window.imeCommands=[];window.deferDigit=true;window.resumeDigit=undefined;});
     await press(6,[1,0,0,0]);
