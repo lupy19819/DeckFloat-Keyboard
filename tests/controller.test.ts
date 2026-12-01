@@ -31,5 +31,24 @@ test("English ranking preserves every mixed constraint and bounded unique result
 
 test("locale preference persists without changing legacy defaults",async()=>{const {defaults,loadSettings,saveSettings}=await import("../src/product/settings.ts");let raw="";const storage={getItem:()=>raw,setItem:(_k:string,v:string)=>{raw=v}};saveSettings(storage,{...defaults,locale:"en"});assert.equal(loadSettings(storage).locale,"en");saveSettings(storage,{...defaults,locale:"zh-CN"});assert.equal(loadSettings(storage).locale,"zh-CN");});
 
-import {steamFrame} from "../src/product/controller-source.ts";
+import {steamFrame,controllerSource} from "../src/product/controller-source.ts";
 test("Steam state normalizes signed axes and Valve button masks",()=>{const base={unControllerIndex:0,ulButtons:0,sLeftStickX:-32768,sLeftStickY:32767,sRightStickX:32767,sRightStickY:-32768};const p=steamFrame(base)!;assert.deepEqual(p.axes,[-1,-1,1,1]);for(const [index,mask] of [[0,0x80],[1,0x20],[2,0x40],[3,0x10],[4,8],[5,4],[6,2],[7,1],[10,0x400000],[12,0x100],[13,0x800],[14,0x400],[15,0x200]]){const f=steamFrame({...base,ulButtons:mask})!;assert.equal(f.buttons[index],true);assert.equal(f.buttons.filter(Boolean).length,1);}assert.equal(steamFrame({...base,sLeftStickX:NaN}),undefined);});
+
+test("malformed native stream falls back to a single browser controller and stays isolated",()=>{
+  let clock=0,cb:(changes:unknown)=>void=()=>{},unregistered=0;
+  const pad={id:"test",index:0,connected:true,mapping:"standard",axes:[0,0,0,0],buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
+  let pads=[pad];
+  const win={performance:{now:()=>clock},navigator:{getGamepads:()=>pads}} as unknown as Window;
+  const abort=new AbortController();
+  const source=controllerSource(win,abort.signal,{RegisterForControllerStateChanges(callback){cb=callback;return {unregister(){unregistered++;}};}});
+  const neutral={unControllerIndex:0,ulButtons:0,sLeftStickX:0,sLeftStickY:0,sRightStickX:0,sRightStickY:0};
+  cb([neutral]);assert.equal(source.poll().status,"steam");
+  cb([{...neutral,sLeftStickX:NaN}]);assert.equal(source.poll().status,"browser");
+  cb([{...neutral,ulButtons:0x80}]);assert.equal(source.poll().frames[0]?.buttons[0],false);
+  pads=[];assert.equal(source.poll().frames.length,0);
+  cb([neutral]);assert.equal(source.poll().status,"steam");
+  source.reset();clock=2000;
+  pads=[pad,{...pad,index:1}];
+  cb([{}]);assert.equal(source.poll().status,"multiple");
+  abort.abort();assert.equal(unregistered,1);
+});
